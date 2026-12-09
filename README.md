@@ -9,21 +9,13 @@ own code, unchanged, so it behaves exactly as the helper 1.1.6 does. This releas
 pays once per request: the payment is recorded before the wallet is asked, and a
 lost answer is presented again with the same payment.
 
-## Install, or update from any earlier copy
+## Install
 
-Needs Python 3.8 or later, git, and a BRC-100 wallet (below). Paste the whole block;
-it installs on a clean machine and updates an existing clone in place:
+Needs git, Python 3.8 or later, and a BRC-100 wallet (below). Two commands:
 
 ```bash
-SKILL="$HOME/.agents/skills/x402"
-if [ -d "$SKILL/.git" ]; then
-  git -C "$SKILL" pull --ff-only
-else
-  mkdir -p "$HOME/.agents/skills"
-  git clone https://github.com/Calgooon/codex-x402.git "$SKILL"
-fi
-python3 -m venv "$SKILL/.venv"
-"$SKILL/.venv/bin/python" -m pip install -q --disable-pip-version-check -r "$SKILL/requirements.txt"
+git clone https://github.com/Calgooon/codex-x402.git ~/.agents/skills/x402
+cd ~/.agents/skills/x402 && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 
 The helper needs one package, `requests`. It goes into a virtual environment inside
@@ -31,23 +23,31 @@ the skill folder (`.venv`, ignored by git), so nothing is installed into the sys
 Python and the "externally managed environment" refusal (PEP 668) does not arise.
 The skill runs its commands with that environment's Python.
 
-If your setup uses `CODEX_HOME`, set `SKILL="$CODEX_HOME/skills/x402"` instead.
+If your setup uses `CODEX_HOME`, use `$CODEX_HOME/skills/x402` in place of
+`~/.agents/skills/x402`.
 
-**Updating later:** run the same block. `git pull --ff-only` takes the new release
-and the `pip` line keeps `requests` present. If you upgrade Python itself and the
-skill reports a broken environment, run `python3 -m venv --clear "$SKILL/.venv"`
-and the `pip` line again.
-
-**If `$SKILL` exists but is not a git clone** (copied by hand), move it out of the
-skills folder first, so Codex does not find two skills named x402, then run the block:
+## Update, or upgrade an older copy
 
 ```bash
-mv "$HOME/.agents/skills/x402" "$HOME/codex-x402-old"
+git -C ~/.agents/skills/x402 pull --ff-only
+```
+
+then run the second install command again (it creates the virtual environment if the
+copy had none and keeps `requests` present). If you upgrade Python itself and the
+skill reports a broken environment, run `python3 -m venv --clear ~/.agents/skills/x402/.venv`
+and the second install command again.
+
+**If `~/.agents/skills/x402` exists but is not a git clone** (copied by hand), move it
+out of the skills folder first, so Codex does not find two skills named x402, then
+install:
+
+```bash
+mv ~/.agents/skills/x402 ~/codex-x402-old
 ```
 
 ### Coming from 0.2.0
 
-The block above updates a 0.2.0 clone in place. 0.2.0 kept no record of its
+The update step above upgrades a 0.2.0 clone in place. 0.2.0 kept no record of its
 payments, so 1.1.6 has nothing to resume from it and `retry-payment` cannot act on
 a 0.2.0 payment. If a 0.2.0 request ended without an answer, look at the recent
 actions in your wallet before asking for that work again. From 1.1.6 on, every
@@ -85,12 +85,11 @@ Then ask:
 ## Manual check
 
 ```bash
-SKILL="$HOME/.agents/skills/x402"
-PY="$SKILL/.venv/bin/python"
-"$PY" "$SKILL/scripts/brc31_helpers.py" list
-"$PY" "$SKILL/scripts/brc31_helpers.py" identity       # the wallet must be running
-"$PY" "$SKILL/scripts/brc31_helpers.py" discover reader
-cat "$SKILL/VERSION"
+cd ~/.agents/skills/x402
+.venv/bin/python scripts/brc31_helpers.py list
+.venv/bin/python scripts/brc31_helpers.py identity       # the wallet must be running
+.venv/bin/python scripts/brc31_helpers.py discover reader
+cat VERSION
 ```
 
 ## Commands
@@ -119,7 +118,7 @@ python3 tools/run_tests.py --reference   # plus the helper's reference check (no
 sh tools/smoke.sh                        # the skill's commands against a stub wallet and a local door
 ```
 
-The tests need `requests` and `pytest` (`"$SKILL/.venv/bin/python" -m pip install pytest`).
+The tests need `requests` and `pytest` (`.venv/bin/pip install pytest`).
 A carried file edited here, added to a carried folder, or missing fails
 `tests/test_drift.py`; a fix to paying belongs in the helper, then `refresh`.
 
