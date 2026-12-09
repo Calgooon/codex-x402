@@ -5,12 +5,13 @@
 #   ~/.agents/skills/x402/setup
 #
 # Nothing is installed into the system Python. PYTHON=/path/to/python3 picks
-# the interpreter; otherwise setup looks for the newest one it can use.
+# the interpreter; otherwise setup takes python3 when it is new enough (the
+# one a Mac ships is), and on an older machine looks for a newer one.
 set -eu
 
 # The Python the carried helper needs. This is the one place the floor is
 # stated: a helper release that runs on an older Python changes only this line.
-MIN_MAJOR=3 MIN_MINOR=10
+MIN_MAJOR=3 MIN_MINOR=9
 
 # The skill's real folder, also when this file is reached through a symlink.
 SELF=$0
@@ -58,7 +59,7 @@ meets_floor() {
 
 how_to_get_python() {
   case $(uname -s 2>/dev/null) in
-    Darwin) echo "Install a newer one with Homebrew (brew install python@3.13), or the installer from https://www.python.org/downloads/, then run this again." ;;
+    Darwin) echo "On a Mac, xcode-select --install installs the Mac's own Python 3; or use the installer from https://www.python.org/downloads/. Then run this again." ;;
     *) echo "Install python3.$MIN_MINOR or later from your package manager (for example python3.12 and python3.12-venv), or from https://www.python.org/downloads/, then run this again." ;;
   esac
 }
@@ -78,9 +79,9 @@ else
   # python3 first, then versioned names on the PATH, then the usual Homebrew
   # folders. X402_PYTHON_DIRS replaces those folders (tests use it).
   FOUND=''
-  CANDIDATES="python3 python3.14 python3.13 python3.12 python3.11 python3.10"
+  CANDIDATES="python3 python3.14 python3.13 python3.12 python3.11 python3.10 python3.9"
   for d in ${X402_PYTHON_DIRS-/opt/homebrew/bin /usr/local/bin}; do
-    CANDIDATES="$CANDIDATES $d/python3 $d/python3.14 $d/python3.13 $d/python3.12 $d/python3.11 $d/python3.10"
+    CANDIDATES="$CANDIDATES $d/python3 $d/python3.14 $d/python3.13 $d/python3.12 $d/python3.11 $d/python3.10 $d/python3.9"
   done
   for c in $CANDIDATES; do
     p=$(command -v "$c" 2>/dev/null) || continue

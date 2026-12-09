@@ -25,7 +25,7 @@ def skill_copy(tmp_path: Path) -> Path:
 
 def real_python() -> str:
     """An interpreter that meets the floor (the one running the tests)."""
-    assert sys.version_info >= (3, 10)
+    assert sys.version_info >= (3, 9)
     return sys.executable
 
 
@@ -47,8 +47,8 @@ def fake_python(path: Path, version: str) -> Path:
 
 
 def run_setup(skill: Path, **env: str) -> subprocess.CompletedProcess:
-    full_env = dict(os.environ, **env)
-    full_env.pop("NO_COLOR", None)
+    full_env = {k: v for k, v in os.environ.items() if k not in ("NO_COLOR", "PYTHON")}
+    full_env.update(env)
     return subprocess.run(
         [SH, str(skill / "setup")], env=full_env, capture_output=True, text=True, timeout=600
     )
@@ -71,20 +71,20 @@ def test_missing_python_says_what_to_install(tmp_path):
     skill = skill_copy(tmp_path)
     out = run_setup(skill, PATH=tool_path(tmp_path), X402_PYTHON_DIRS="")
     assert out.returncode == 1
-    assert "Python 3 is not installed; the skill needs Python 3.10 or later." in out.stderr
+    assert "Python 3 is not installed; the skill needs Python 3.9 or later." in out.stderr
     assert "python.org/downloads" in out.stderr
     assert "sudo" not in out.stderr and "curl" not in out.stderr
     assert not (skill / ".venv").exists()
 
 
-def test_only_python_39_is_refused_with_what_was_found(tmp_path):
+def test_only_python_38_is_refused_with_what_was_found(tmp_path):
     bin_ = tmp_path / "bin"
     bin_.mkdir()
-    old = fake_python(bin_ / "python3", "3.9")
+    old = fake_python(bin_ / "python3", "3.8")
     skill = skill_copy(tmp_path)
     out = run_setup(skill, PATH=tool_path(tmp_path, bin_), X402_PYTHON_DIRS="")
     assert out.returncode == 1
-    assert f"Found Python 3.9 at {old}; the skill needs Python 3.10 or later." in out.stderr
+    assert f"Found Python 3.8 at {old}; the skill needs Python 3.9 or later." in out.stderr
     assert "is ready" not in out.stdout
     assert not (skill / ".venv").exists()
 
@@ -95,7 +95,7 @@ def test_explicit_old_python_is_refused_by_version(tmp_path):
     out = run_setup(skill, PYTHON=str(fake))
     assert out.returncode == 1
     assert "Python 3.6" in out.stderr and "too old" in out.stderr
-    assert "3.10 or later" in out.stderr
+    assert "3.9 or later" in out.stderr
 
 
 def test_explicit_python_that_does_not_run_is_refused(tmp_path):
@@ -108,13 +108,13 @@ def test_explicit_python_that_does_not_run_is_refused(tmp_path):
 def test_floor_is_stated_once():
     text = SETUP.read_text()
     assert text.count("MIN_MINOR=") == 1
-    assert "MIN_MAJOR=3 MIN_MINOR=10" in text
+    assert "MIN_MAJOR=3 MIN_MINOR=9" in text
 
 
-def test_a_newer_versioned_python_is_preferred_to_an_old_python3(tmp_path):
+def test_a_versioned_python_is_found_when_python3_is_too_old(tmp_path):
     bin_ = tmp_path / "bin"
     bin_.mkdir()
-    fake_python(bin_ / "python3", "3.9")
+    fake_python(bin_ / "python3", "3.8")
     (bin_ / "python3.12").symlink_to(real_python())
     skill = skill_copy(tmp_path)
     out = run_setup(skill, PATH=tool_path(tmp_path, bin_), X402_PYTHON_DIRS="")

@@ -31,6 +31,10 @@ def build_mirror() -> Path:
         dst = mirror / entry["from"]
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / carried, dst)
+    # The helper's tests read its file list from git (tests/test_python_floor.py).
+    git = ["git", "-c", "init.defaultBranch=main", "-C", str(mirror)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
     return mirror
 
 
