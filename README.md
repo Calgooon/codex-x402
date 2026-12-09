@@ -4,15 +4,15 @@ Pay AI agents with Bitcoin (BSV) from inside [Codex CLI](https://github.com/open
 generate images and video, transcribe audio, research X/Twitter, read web pages,
 host files, from the [x402agency.com](https://x402agency.com) directory.
 
-Version 1.1.6. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
-own code, unchanged, so it behaves exactly as the helper 1.1.6 does. This release
+Version 1.1.7. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
+own code, unchanged, so it behaves exactly as the helper 1.1.7 does. This release
 pays once per request: the payment is recorded before the wallet is asked, and a
 lost answer is presented again with the same payment.
 
 ## Install
 
-Needs git, Python 3.10 or later (`setup` finds one; if none is installed it says how to get one),
-and a BRC-100 wallet (below). Two commands:
+Needs git and Python 3.9 or later: the one your Mac has works. And a BRC-100 wallet
+(below). Two commands:
 
 ```bash
 git clone https://github.com/Calgooon/codex-x402.git ~/.agents/skills/x402
@@ -22,9 +22,8 @@ git clone https://github.com/Calgooon/codex-x402.git ~/.agents/skills/x402
 `setup` puts the helper's one package, `requests`, into a virtual environment inside
 the skill folder (`.venv`, ignored by git), so nothing is installed into the system
 Python and the "externally managed environment" refusal (PEP 668) does not arise.
-It uses the first Python 3.10 or later it finds (`python3`, then `python3.14` down to
-`python3.10`, then the usual Homebrew folders); macOS's own `python3` is 3.9, too old for
-the helper. It is safe to run again, works offline once set up (it says it could not check
+It uses your `python3`; on an older machine whose `python3` is below 3.9 it looks for a
+newer one, and if there is none it says how to get one. It is safe to run again, works offline once set up (it says it could not check
 for updates), and says the skill is ready only after the helper has imported in that
 environment. The skill runs its commands with that environment's Python.
 
@@ -48,11 +47,11 @@ mv ~/.agents/skills/x402 ~/codex-x402-old
 ### Coming from 0.2.0
 
 The update step above upgrades a 0.2.0 clone in place. 0.2.0 kept no record of its
-payments, so 1.1.6 has nothing to resume from it and `retry-payment` cannot act on
+payments, so 1.1.7 has nothing to resume from it and `retry-payment` cannot act on
 a 0.2.0 payment. If a 0.2.0 request ended without an answer, look at the recent
-actions in your wallet before asking for that work again. From 1.1.6 on, every
+actions in your wallet before asking for that work again. From 1.1.7 on, every
 payment is recorded in `~/.x402/pending/` before the wallet is called. Sessions
-cached by 0.2.0 are not read by 1.1.6 (it keys them per server and wallet); the
+cached by 0.2.0 are not read by 1.1.7 (it keys them per server and wallet); the
 first call to each agent signs in afresh.
 
 ## Wallet
@@ -110,20 +109,25 @@ the helper's `skills/x402/lib/`, `scripts/brc31_helpers.py`, `cli.py` and
 under `upstream/` the helper's tests, the documents they read, its reference-check
 harness and its license. `HELPER_SOURCE.json` names the helper commit and the SHA-256
 of every carried file. What is Codex's own: `SKILL.md`, this README, `CHANGELOG.md`,
-`agents/openai.yaml` and `tools/`.
+`agents/openai.yaml`, `setup` and `tools/`. A carried file edited here, added to a
+carried folder, or missing fails `tests/test_drift.py`; a fix to paying belongs in the
+helper, then `refresh`.
+
+## For maintainers
+
+No CI runs on this repository. Before a release, run one command; it runs the drift
+check, this skill's tests, the helper's own suite against the carried files and an
+offline smoke of the skill's commands, and exits non-zero on any failure (needs
+`requests`, `pytest` and node 22):
 
 ```bash
-python3 tools/sync_helper.py verify      # offline: no carried byte has changed
-python3 tools/sync_helper.py check       # online: the carried bytes are the recorded commit's
-python3 tools/sync_helper.py refresh <commit>   # take a new helper release (commit, tag or branch)
-python3 tools/run_tests.py               # drift check, this skill's tests, the helper's own suite
-python3 tools/run_tests.py --reference   # plus the helper's reference check (node 22)
-sh tools/smoke.sh                        # the skill's commands against a stub wallet and a local door
+python3 tools/release_check.py
 ```
 
-The tests need `requests` and `pytest` (`.venv/bin/pip install pytest`).
-A carried file edited here, added to a carried folder, or missing fails
-`tests/test_drift.py`; a fix to paying belongs in the helper, then `refresh`.
+To take a new helper release: `python3 tools/sync_helper.py refresh <commit>`, bring
+`SKILL.md`, this README and `CHANGELOG.md` into step, then run the command above.
+`python3 tools/sync_helper.py check` confirms online that the carried bytes are the
+recorded commit's.
 
 ## License
 

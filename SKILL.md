@@ -14,8 +14,8 @@ description: >
 
 ## x402: BSV micropayment client for Codex
 
-Version 1.1.6. The commands below run the x402 helper's own code, carried
-unchanged from the helper 1.1.6 (commit `134e1f72ba40`). This release pays once
+Version 1.1.7. The commands below run the x402 helper's own code, carried
+unchanged from the helper 1.1.7 (commit `7a8805746377`). This release pays once
 per request.
 
 ### Resolve the helper first
@@ -162,7 +162,7 @@ Pricing is $0.05 per GB-month with a 1,000-sat minimum.
 | Symptom | Fix |
 |:--------|:----|
 | MetaNet Client not running | Start it, or install it from https://getmetanet.com |
-| `No module named 'requests'`, or a Python error at import | The skill's environment is missing or too old: ask the user to run `"$X402_DIR/setup"` (it needs Python 3.10 or later and says how to get one) |
+| `No module named 'requests'`, or a Python error at import | The skill's environment is missing or too old: ask the user to run `"$X402_DIR/setup"` (it needs Python 3.9 or later, which a Mac has, and says how to get one) |
 | Sandbox refusal writing `~/.x402` or reaching localhost | Ask the user to approve the command outside the sandbox |
 | Payment error | Check the wallet for an approval prompt, or insufficient funds; follow the printed `retry-payment`, never `pay` again |
 | A 401 that persists | `"$PY" "$X402_DIR/cli.py" session --clear <server_url>`, then rerun the `auth` call (the helper already clears a stale session once); if the output names a record, run its printed `retry-payment`, never `pay` |
