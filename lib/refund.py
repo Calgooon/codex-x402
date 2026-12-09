@@ -2,6 +2,7 @@
 
 import base64
 import logging
+import sys
 from lib.metanet import internalize_action
 
 log = logging.getLogger(__name__)
@@ -24,7 +25,8 @@ class RefundInfo:
 
 def parse_refund(response_body):
     """Extract refund info from a server response body. Returns None if absent."""
-    refund = response_body.get("refund")
+    # Check both "refund" (error refunds) and "excessRefund" (partial token refunds)
+    refund = response_body.get("refund") or response_body.get("excessRefund")
     if not refund or not isinstance(refund, dict):
         return None
     if refund.get("already_refunded"):
@@ -65,3 +67,78 @@ def process_refund(refund):
     )
     log.info("Refund result: accepted=%s", result.get("accepted"))
     return result
+
+
+def import_served_refund(response):
+    """Import a refund carried in any SIGNED served body (issue #8).
+
+    A door marks a deferred refund delivered once it has served it (for
+    example on a ``/status`` poll), so whichever command read that body must
+    import it, ``auth`` as well as ``pay``.  Returns ``None`` when the body
+    carries no importable refund, else a summary dict.  An unsigned body is
+    never trusted with a refund.
+    """
+    if getattr(response, "signature_verdict", None) != "signed":
+        return None
+    try:
+        body = response.json()
+    except Exception:
+        return None
+    if not isinstance(body, dict):
+        return None
+    refund = parse_refund(body)
+    if refund is None:
+        return None
+    try:
+        result = process_refund(refund)
+        if result.get("accepted", False):
+            return {"processed": True, "accepted": True,
+                    "satoshis": refund.satoshis, "txid": refund.txid}
+        failure = "the wallet did not accept the refund"
+    except Exception as exc:
+        log.error("Refund %s could not be imported: %s", refund.txid, exc)
+        failure = f"the refund could not be imported ({type(exc).__name__})"
+    # A door serves a deferred refund once: save it, so it can be imported later.
+    return save_served_refund(response, refund, failure)
+
+
+def save_served_refund(response, refund, failure: str) -> dict:
+    """Save a served refund the wallet did not take, with its import-refund command."""
+    import json
+    from lib import payment
+    summary = {"processed": False, "accepted": False, "error": failure,
+               "satoshis": refund.satoshis, "txid": refund.txid}
+    if not payment.valid_txid(refund.txid):
+        summary["error"] += "; the refund's txid is not 64 hex, so it was not saved"
+        return summary
+    try:
+        from lib.metanet import get_identity_key
+        identity = get_identity_key()
+    except Exception:
+        identity = None
+    record = {
+        "state": "refund-not-imported", "refund_txid": refund.txid,
+        "satoshis": refund.satoshis, "identity_key": identity,
+        "url": getattr(response, "url", None),
+        "response": {"status": response.status_code,
+                     "body": base64.b64encode(response.content).decode("ascii")},
+    }
+    folder = payment.PENDING_DIR
+    path = folder / f"refund-{refund.txid}.json"
+    try:
+        payment._ensure_dirs()
+        payment._save_pending(record, path)
+    except OSError as exc:
+        print(f"Could not write the refund record {path} ({exc}). The refund, to import by "
+              "hand: " + json.dumps({
+                  "transaction": refund.transaction,
+                  "derivationPrefix": refund.derivation_prefix,
+                  "derivationSuffix": refund.derivation_suffix,
+                  "senderIdentityKey": refund.sender_identity_key,
+                  "satoshis": refund.satoshis, "txid": refund.txid}), file=sys.stderr)
+        summary["error"] += f"; the record could not be written to {path}; the refund was printed to stderr"
+        return summary
+    summary.update(path=str(path), command=payment._recovery_command(path, "import-refund"))
+    log.error("Refund %s: %s. Saved: %s. Import by hand: %s",
+              refund.txid, failure, path, summary["command"])
+    return summary

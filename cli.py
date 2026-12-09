@@ -19,10 +19,17 @@ from lib import registry
 
 # payment.py may not exist yet (built in parallel); import conditionally.
 try:
-    from lib.payment import paid_request, PaymentError, PaymentRequired
+    from lib.payment import paid_request, retry_payment, PaymentError, PaymentRequired
     HAS_PAYMENT = True
 except ImportError:
     HAS_PAYMENT = False
+
+# UHRP upload default retention (1 year, in minutes). Imported from the
+# upload module so the helper and CLI share one source of truth.
+try:
+    from lib.upload import DEFAULT_RETENTION_MINUTES
+except ImportError:
+    DEFAULT_RETENTION_MINUTES = 525_600
 
 log = logging.getLogger("x402-client")
 
@@ -96,6 +103,7 @@ def print_session(session: Session):
     age = time.time() - session.timestamp
     print_header("Server URL", session.server_url)
     print_header("Server identity key", session.server_identity_key)
+    print_header("Client identity key", session.client_identity_key)
     print_header("Server nonce", session.server_nonce_b64)
     print_header("Client nonce", session.client_nonce_b64)
     print_header("Age", format_age(age))
@@ -106,7 +114,7 @@ def print_response(resp, label: str = "Response"):
     """Print an HTTP response in a clean, readable format."""
     # Status line
     status_color = C.GREEN if resp.status_code < 400 else C.YELLOW if resp.status_code < 500 else C.RED
-    print(f"\n{C.BOLD}{label}:{C.RESET} {status_color}{resp.status_code} {resp.reason}{C.RESET}")
+    print(f"\n{C.BOLD}{label}:{C.RESET} {status_color}{resp.status_code} {getattr(resp, 'signature_verdict', 'UNSIGNED')} {resp.reason}{C.RESET}")
 
     # Auth headers (x-bsv-auth-*)
     auth_hdrs = {k: v for k, v in resp.headers.items() if k.lower().startswith("x-bsv-auth-")}
@@ -184,12 +192,24 @@ def cmd_session(args):
     """Show, clear, or clear-all stored sessions."""
     # --clear-all
     if args.clear_all:
+        from lib.session import list_session_files
+        files = list_session_files()
+        print(f"Sessions to clear: {len(files)}")
+        for path in files:
+            print(path.name)
+        if args.dry_run:
+            print("Dry run: no sessions deleted.")
+            return 0
         count = clear_all_sessions()
         if count == 0:
             print("No stored sessions to clear.")
         else:
             print(f"Cleared {count} stored session(s).")
         return 0
+
+    if args.dry_run:
+        print_err("--dry-run requires --clear-all.")
+        return 1
 
     # --clear <server_url>
     if args.clear:
@@ -291,11 +311,47 @@ def cmd_auth(args):
 
     print_response(resp)
 
+    # A status poll can carry a deferred refund the door serves once (issue #8).
+    from lib.refund import import_served_refund
+    refund = import_served_refund(resp)
+    if refund is not None:
+        print(json.dumps({"refund": refund}, indent=2))
+        if not refund.get("accepted"):
+            print_err(f"The refund was not imported; it is saved. Import it with: {refund.get('command')}")
+            return 1
+
     # Return non-zero for server errors (5xx), but 0 for client errors (4xx)
     # since those are valid protocol responses (e.g. 402 Payment Required).
-    if resp.status_code >= 500:
+    if resp.status_code >= 500 or getattr(resp, "signature_verdict", "UNSIGNED") != "signed":
         return 1
     return 0
+
+
+def print_payment_outcome(resp) -> int:
+    """Print the payment's state and any refund; 1 if a refund was not imported."""
+    outcome = {}
+    if getattr(resp, "payment_state", None):
+        outcome["payment"] = resp.payment_state
+    if getattr(resp, "refund_result", None):
+        outcome["refund"] = resp.refund_result
+    if outcome:
+        print(json.dumps(outcome, indent=2))
+    refund = outcome.get("refund")
+    if refund and not refund.get("accepted"):
+        print_err(f"The refund was not imported; it is saved. Import it with: {refund.get('command')}")
+        return 1
+    return 0
+
+
+def print_open_records() -> None:
+    """Records a crash or a lost answer left open, each with its retry-payment command."""
+    from lib.payment import open_records_notice
+    try:
+        notice = open_records_notice()
+    except Exception:
+        return
+    if notice:
+        print_err(notice)
 
 
 def cmd_pay(args):
@@ -326,6 +382,7 @@ def cmd_pay(args):
         f"{C.BOLD}{method}{C.RESET} {C.CYAN}{url}{C.RESET}"
     )
 
+    print_open_records()
     try:
         resp = paid_request(
             method=method,
@@ -347,9 +404,46 @@ def cmd_pay(args):
         return 1
 
     print_response(resp)
+    failed = print_payment_outcome(resp)
 
-    if resp.status_code >= 500:
+    if failed or resp.status_code >= 500 or getattr(resp, "signature_verdict", "UNSIGNED") != "signed":
         return 1
+    return 0
+
+
+def cmd_retry_payment(args):
+    """Present a saved payment again without creating a new transaction."""
+    try:
+        if args.sign_multipart is not None:
+            response = retry_payment(args.file, signing=args.sign_multipart)
+        else:
+            response = retry_payment(args.file, sign_whole=True if args.sign_multipart_whole else None)
+    except (PaymentError, OSError, ValueError) as exc:
+        print_err(str(exc))
+        return 1
+    print_response(response)
+    failed = print_payment_outcome(response)
+    return int(failed or response.status_code >= 400 or response.signature_verdict != "signed")
+
+
+def cmd_upload(args):
+    """End-to-end UHRP file upload: pay /upload, PUT bytes, print public URL."""
+    from lib.upload import do_upload, UploadError
+
+    try:
+        result = do_upload(
+            args.file,
+            args.server,
+            retention_minutes=args.retention,
+            public_base=args.public_base,
+        )
+    except UploadError as e:
+        print_err(str(e))
+        return 1
+
+    print(json.dumps(result, indent=2))
+    if result.get("publicURL"):
+        print(f"\n{C.BOLD}Public URL:{C.RESET} {C.CYAN}{result['publicURL']}{C.RESET}")
     return 0
 
 
@@ -433,6 +527,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Clear all stored sessions.",
     )
 
+    p_sess.add_argument("--dry-run", action="store_true",
+                        help="List sessions for --clear-all without deleting them.")
+
     # --- auth ---
     p_auth = subparsers.add_parser(
         "auth",
@@ -473,6 +570,40 @@ def build_parser() -> argparse.ArgumentParser:
         help="Request body (JSON string). Optional.",
     )
 
+    p_retry = subparsers.add_parser("retry-payment", help="Replay a saved payment.")
+    p_retry.add_argument("file", help="Saved payment JSON file.")
+    p_retry.add_argument(
+        "--sign-multipart-whole", action="store_true",
+        help="Sign a multipart content type whole, boundary included (the reference's form); "
+             "the same as --sign-multipart on.")
+    p_retry.add_argument(
+        "--sign-multipart", choices=("off", "on", "auto"), default=None, metavar="FORM",
+        help="The multipart signing form for this retry: off (the media type only), on (whole, "
+             "boundary included) or auto (off, then once on after an unsigned 401); "
+             "default: the X402_SIGN_MULTIPART_BOUNDARY switch at retry time.")
+
+    # --- upload ---
+    p_up = subparsers.add_parser(
+        "upload",
+        help="UHRP file upload (pay /upload + PUT bytes + derive public URL).",
+    )
+    p_up.add_argument("file", help="Path to the file to upload.")
+    p_up.add_argument("server", nargs="?", default="bsv-storage",
+                      help="UHRP server registry name or full URL (default bsv-storage).")
+    p_up.add_argument(
+        "retention",
+        nargs="?",
+        type=int,
+        default=DEFAULT_RETENTION_MINUTES,
+        help="Hosting duration in minutes (default 525600 = 1 year).",
+    )
+    p_up.add_argument(
+        "--public-base",
+        default=None,
+        help="Public URL base for the served file (needed for R2-backed "
+             "servers whose S3 endpoint differs from their public domain).",
+    )
+
     return parser
 
 
@@ -509,6 +640,8 @@ def main() -> int:
         "session": cmd_session,
         "auth": cmd_auth,
         "pay": cmd_pay,
+        "retry-payment": cmd_retry_payment,
+        "upload": cmd_upload,
     }
 
     handler = dispatch.get(args.command)

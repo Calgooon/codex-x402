@@ -1,0 +1,191 @@
+---
+name: x402
+version: 1.1.6
+description: "Make BSV-authenticated or paid API requests. Use for: BRC-31 auth, 402 payment, BSV micropayments, x402, paid API calls. Requires a BRC-100 wallet (MetaNet Client at localhost:3321, or X402_WALLET_URL)."
+argument-hint: [URL or description of API to call]
+---
+
+## Prerequisites
+
+Run a BRC-100 HTTP wallet: **MetaNet Client** for a person, or the headless
+**bsv-wallet-cli** daemon for an agent with no human. See the repository
+[README prerequisites](../../README.md#prerequisites) for installation and
+the wallet README's setup gaps. Set `X402_WALLET_URL` to the headless daemon's
+configured loopback URL. For MetaNet Client at the default URL, check with:
+```bash
+curl -s -H "Origin: http://localhost" http://localhost:3321/isAuthenticated
+```
+If the selected wallet is not running, start that wallet. MetaNet Client is
+available from https://getmetanet.com; headless setup follows the public wallet README.
+
+**Choosing the wallet:** every wallet call (identity, signatures, `createAction`, `internalizeAction`, `upload`, `execute-action`) goes to `X402_WALLET_URL` (default `http://localhost:3321`). To pay from a second wallet daemon, prefix the command: `X402_WALLET_URL=http://localhost:3322 python3 ./scripts/brc31_helpers.py pay ...`. BRC-31 sessions are cached per (server, wallet identity key), so switching wallets always gets a fresh handshake for the new identity - never the other wallet's session.
+
+## Task
+
+$ARGUMENTS
+
+## Agent Registry
+
+A directory of available agents lives at `x402agency.com`. Run `list` to see all registered agents - their names, capabilities, and URLs. Agent names resolve automatically anywhere a URL is expected.
+
+**Always start with `list`** when the user's request could match any registered agent. Use the agent descriptions, capabilities, and taglines to match the user's natural language intent to the right agent. Don't assume which agent to use - check the registry.
+
+The registry is cached locally for 5 minutes at `~/.local/share/brc31-sessions/registry.json`. Full URLs (`https://...`) still work directly and bypass the registry.
+
+## Commands
+
+All operations use the helper script bundled with this skill. All commands output JSON to stdout.
+
+| Command | Purpose |
+|---------|---------|
+| `python3 ./scripts/brc31_helpers.py list` | List all agents from the x402agency.com registry |
+| `python3 ./scripts/brc31_helpers.py discover <name_or_url>` | Learn server endpoints, auth requirements, costs |
+| `python3 ./scripts/brc31_helpers.py auth <METHOD> <name_or_url> [body]` | Authenticated request (no payment) |
+| `python3 ./scripts/brc31_helpers.py pay <METHOD> <name_or_url> [body]` | Authenticated + paid request (auto-handles 402) |
+| `python3 ./scripts/brc31_helpers.py retry-payment <saved-file>` | Replay a saved payment with the original wallet |
+| `python3 ./scripts/brc31_helpers.py import-refund <saved-file>` | Import a saved refund without resending the payment |
+| `python3 ./scripts/brc31_helpers.py upload <file> <name_or_url> [retention_min] [--public-base URL]` | UHRP file upload: pays `/upload`, PUTs the bytes, returns the public URL |
+| `python3 ./scripts/brc31_helpers.py identity` | Get wallet's 66-char hex identity key |
+| `python3 ./scripts/brc31_helpers.py execute-action <json>` | Execute a pending action template (broadcasts inscription tx after user confirms) |
+| `python3 ./scripts/brc31_helpers.py session <base_url>` | Inspect the current wallet's cached session |
+
+Handshake is automatic - never call it manually before `auth` or `pay`.
+
+## Decision Tree
+
+1. **List** - Run `list` to see all registered agents. Match the user's intent to an agent by reading the name, tagline, and capabilities from the registry. There may be many agents - pick the best match.
+
+2. **Discover** - Run `discover <agent_name>` on the matched agent to get its full manifest: endpoints, pricing, input schemas. Present a summary to yourself (or the user if they're exploring).
+
+3. **Route** - Match user intent to an endpoint:
+   - `auth: true`, no payment → use **`auth`**
+   - `payment` with satoshis → use **`pay`** (do NOT ask user to confirm - consent is implicit by invoking this skill; typical costs are 1-100 sats)
+   - `auth: false` → plain curl, no skill needed
+
+4. **Call** - Run the appropriate command. For requests with a JSON body, pass it as the 4th argument:
+   ```bash
+   python3 ./scripts/brc31_helpers.py pay POST <agent_name>/<endpoint> '{"key":"value"}'
+   ```
+
+5. **Present** - Parse the JSON response (`{status, headers, body}`). The `body` is a string that may contain nested JSON - parse it before presenting.
+
+6. **Action** - If the `pay` response contains `pending_action` (e.g. from 1sat-agent),
+   present the cost breakdown to the user and ask for confirmation before calling
+   `execute-action`. Do NOT broadcast automatically. The `pending_action` includes
+   costs (service fee, estimated mining fee, estimated total) and the action template.
+   Once the user confirms, run:
+   ```bash
+   python3 ./scripts/brc31_helpers.py execute-action '<action_json>'
+   ```
+   The result includes `txid` and `inscription_id`.
+
+## File uploads (UHRP)
+
+Use **`upload`** with the registry name `bsv-storage` (the default server).
+It pays `POST /upload` at `https://storage.x402agency.com`, PUTs the file bytes
+to the presigned R2 URL with required headers, and derives the public URL
+from the registry-hosted manifest at
+`https://x402agency.com/manifests/bsv-storage.json`. Downloads use
+`https://files.x402agency.com/cdn/{id}`. Pricing is $0.05 per GB-month with a
+1,000-sat minimum per upload to cover the overlay advertisement miner fee.
+
+```bash
+python3 ./scripts/brc31_helpers.py upload ./report.html bsv-storage 525600
+# Default server and one-year retention:
+python3 ./scripts/brc31_helpers.py upload ./report.html
+```
+
+For another protocol-compatible server without a public URL manifest, pass
+its full API URL and `--public-base https://your-public-files-domain`.
+
+- `retention_min` is the hosting duration in minutes (default `525600` = 1 year).
+- Content-Type is guessed from the file extension so the file renders in a browser.
+- Returns JSON with `publicURL`, `objectKey`, `amountSats`, and `verified`.
+- **Heavy-wallet caveat:** `/upload` payment rides in the request header.
+  If the paying wallet funds from coins with large proof BEEFs, the payment
+  can exceed a GCS-fronted server's ~8KB header cap and return **413**. The
+  command reports this clearly. Cloudflare-hosted UHRP servers accept large
+  headers; otherwise pay from a wallet with lighter UTXOs.
+
+## Examples
+
+### Typical flow: user asks for something an agent can do
+User asks: "generate an image of a sunset"
+
+```bash
+# Step 1: Check what agents are available
+python3 ./scripts/brc31_helpers.py list
+# → Returns JSON array. Read taglines/capabilities. Pick the image generation agent.
+
+# Step 2: Discover its endpoints and pricing
+python3 ./scripts/brc31_helpers.py discover <matched_agent_name>
+# → Returns manifest with endpoints, pricing tiers, input schemas
+
+# Step 3: Call the paid endpoint
+python3 ./scripts/brc31_helpers.py pay POST <agent_name>/<endpoint> '{"prompt":"a sunset"}'
+# → Handles auth + 402 + payment automatically. Returns result.
+```
+
+### Discovery by URL (for unregistered servers)
+```bash
+python3 ./scripts/brc31_helpers.py discover "https://some-server.example.com"
+```
+Returns a manifest with `name`, `serverIdentityKey`, `endpoints[]`.
+
+### Authenticated request (free endpoint)
+```bash
+python3 ./scripts/brc31_helpers.py auth POST <agent_name>/<endpoint>
+```
+
+### Direct URL (bypasses registry)
+```bash
+python3 ./scripts/brc31_helpers.py pay POST "https://some-server.example.com/paid"
+```
+
+## Refunds
+
+Servers that support BRC-29 refunds will automatically return refund data when a paid request fails after payment. The client **auto-detects and internalizes refunds** - no manual action needed.
+
+- **Inline refunds**: Returned in the same response as the error (e.g., `/paid` fails immediately)
+- **Deferred refunds**: Returned later when polling `/status/{id}` for async operations that failed
+
+The `discover` command shows which endpoints support refunds. The `pay` command output includes a `refund` block when a refund was received and internalized.
+
+Poll a job's `/status/{id}` with either `auth` or `pay`: both import a refund carried in any signed body, and print it in a `refund` block. Poll with one of them, never with plain `curl`: a door marks a deferred refund delivered once it has served it.
+
+**One payment per request.** Before the wallet is asked to pay, the helper writes what it is about to pay (request id, server, derivation prefix and suffix, satoshis, the payee script) to `~/.x402/pending/<id>.json`; when the wallet answers, the transaction joins the record, renamed `<txid>.json`. The wallet's `createAction` is called at most once per request. If its answer is lost, the helper asks the wallet (`listActions`, matched by the payee script) what it did, records the answer, and stops with the record's path; it never asks the wallet to pay again. If the helper says the payment was "not found YET", the wallet may still be completing it (an approval prompt on screen): do NOT pay again; tell the user to approve or reject in the wallet, then run the printed `retry-payment` command. "It made no payment" appears only when the wallet answered with a refusal.
+
+A paid send must START inside the quote's five-minute window; it then waits up to 900 seconds for its answer (`X402_PAID_TIMEOUT`), and a send that got no answer is presented once more after its timeout, even if the window has closed since; never a new payment. A door's own answer (its status, code and description) reaches you as that answer whenever it arrives. What the helper does with each answer is the table in the README ("What the helper does with each answer"): 408, 429, `retryable: true` and a retryable 503 present the same payment again; a 202 is polled while the window is open; a 402, a 409, a redirect or another 4xx stops with the record kept and the txid named (a 409 after a lost answer means the door took the payment and the answer was lost: report that, and the record, to the user; an `ERR_QUOTE_EXPIRED` to a payment presented before means the door may already have taken it: never pay again, report the record and any status or owed route the helper names); a signed 200 closes the record into `~/.x402/closed/` (identifiers only) for 30 days. `pay` and `retry-payment` print a `payment` block (txid, state, record, message). Use the printed `retry-payment` command (same wallet) instead of starting another `pay` call: it presents the same payment while the quote window is open and refuses after it; `pay` lists, before it pays, any record `retry-payment` can still act on. A refund the wallet did not accept is saved with an `import-refund` command and the command exits non-zero.
+
+## Payment Transport
+
+Payment is sent via `x-bsv-payment` header as JSON: `{"derivationPrefix":"...","derivationSuffix":"...","transaction":"<base64 BEEF>"}`. The client handles this automatically.
+
+**Transport:** Payment normally rides in the `x-bsv-payment` header. For payments larger than 8KB, the client uses BRC-105 multipart/form-data transport **when the server advertises it** (`x-bsv-payment-transports: multipart` on the 402); otherwise it keeps the payment in the header. Typical payments are ~2KB, so the header is the usual transport, but a wallet holding coins descended from large transactions can make a payment of megabytes, far past any CDN's header cap: multipart is the transport that carries it. Every x402agency.com agent advertises `x-bsv-payment-transports: header,multipart` on its 402 and reads BRC-105 multipart bodies, so the client's switch above 8KB does engage against them. The request signature covers a multipart content type in one of two forms, set by `X402_SIGN_MULTIPART_BOUNDARY`: `off` (the default) signs the media type alone, `on` signs it whole as the reference does, `auto` signs the media type alone and, after an unsigned 401, presents the same payment once more signed whole (never a second payment). A 401 to a multipart payment names `retry-payment --sign-multipart off|on|auto`. Each payment record says how it travelled (`transport`, sizes in bytes, `signing_form`, `signing_fallback_used`).
+
+## Testing without a live door
+
+- **No network, no wallet:** `python3 -m pytest -q` from the repository root runs the helper against stub doors and a stub wallet.
+- **The reference door, locally:** `sh scripts/reference-check/run.sh` (node 22 and python3) runs the helper against the reference's own auth and payment middleware on this machine: a sign-in, a 402, a paid 200, a lost answer presented again, and a multipart payment.
+- **A real door:** pick one from the x402agency.com registry (`list`); every paid call there spends real sats.
+
+## When NOT to Use
+
+- Regular HTTP APIs without BSV authentication
+- APIs using OAuth, API keys, or JWT (unless specifically BRC-31)
+- Coinbase x402 protocol (EVM/Solana only - this skill is BSV-only)
+
+## Troubleshooting
+
+Only consult this section if something goes wrong.
+
+| Symptom | Fix |
+|---------|-----|
+| `MetaNet Client not running` | Start MetaNet Client app or download from https://getmetanet.com |
+| Discovery returns 404 | Server may not have `/.well-known/x402-info`; proceed with known endpoint info or ask user |
+| Connection error | Server may be down or wallet not running |
+| Payment error | Tell user to check MetaNet Client for approval prompt; may also be insufficient funds |
+| HTTP 401 | Handled automatically - the client clears the stale session, re-handshakes, and retries once. If a 401 still surfaces, the server genuinely rejected auth (not a stale session). |
+| `Signature is not valid` on POST | Session may be stale. Clear: `python3 ./cli.py session --clear <server_url>` |
+| Persistent auth failures | Clear session: `python3 ./cli.py session --clear <server_url>` |
+| Need verbose output | Use full CLI: `python3 ./cli.py -v auth POST "<url>"` |

@@ -1,83 +1,129 @@
-# x402 — Codex Skill for BSV Micropayments
+# x402: Codex skill for BSV micropayments
 
-Pay AI agents with Bitcoin (BSV) from inside [Codex CLI](https://github.com/openai/codex). Generate images, videos, transcribe audio, search Twitter — all with micropayments.
+Pay AI agents with Bitcoin (BSV) from inside [Codex CLI](https://github.com/openai/codex):
+generate images and video, transcribe audio, research X/Twitter, read web pages,
+host files, from the [x402agency.com](https://x402agency.com) directory.
 
-## Install
+Version 1.1.6. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
+own code, unchanged, so it behaves exactly as the helper 1.1.6 does. This release
+pays once per request: the payment is recorded before the wallet is asked, and a
+lost answer is presented again with the same payment, never paid twice.
+
+## Install, or update from any earlier copy
+
+Needs Python 3.8 or later, git, and a BRC-100 wallet (below). Paste the whole block;
+it installs on a clean machine and updates an existing clone in place:
 
 ```bash
-# 1. Clone to the user-level skills directory
-mkdir -p ~/.agents/skills
-git clone https://github.com/Calgooon/codex-x402.git ~/.agents/skills/x402
-
-# If your setup uses CODEX_HOME, clone there instead:
-# mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
-# git clone https://github.com/Calgooon/codex-x402.git "${CODEX_HOME:-$HOME/.codex}/skills/x402"
-
-# 2. Install Python dependency
-pip3 install requests
-
-# 3. Install MetaNet Client wallet (required for signing & payments)
-# Download from https://getmetanet.com
-# Launch it — it runs at localhost:3321
+SKILL="$HOME/.agents/skills/x402"
+if [ -d "$SKILL/.git" ]; then
+  git -C "$SKILL" pull --ff-only
+else
+  mkdir -p "$HOME/.agents/skills"
+  git clone https://github.com/Calgooon/codex-x402.git "$SKILL"
+fi
+python3 -m venv "$SKILL/.venv"
+"$SKILL/.venv/bin/python" -m pip install -q -r "$SKILL/requirements.txt"
 ```
 
-> **How Codex finds skills:** Codex auto-discovers any directory containing a `SKILL.md` under `~/.agents/skills/`. Some environments use `$CODEX_HOME/skills/` instead, so clone there if your setup is configured that way. You can also put skills in `.agents/skills/` inside any git repo for project-scoped use. See [Codex Skills docs](https://developers.openai.com/codex/skills).
+The helper needs one package, `requests`. It goes into a virtual environment inside
+the skill folder (`.venv`, ignored by git), so nothing is installed into the system
+Python and the "externally managed environment" refusal (PEP 668) does not arise.
+The skill runs its commands with that environment's Python.
+
+If your setup uses `CODEX_HOME`, set `SKILL="$CODEX_HOME/skills/x402"` instead.
+
+**Updating later:** run the same block. `git pull --ff-only` takes the new release
+and the `pip` line keeps `requests` present. If you upgrade Python itself and the
+skill reports a broken environment, run `python3 -m venv --clear "$SKILL/.venv"`
+and the `pip` line again.
+
+**If `$SKILL` exists but is not a git clone** (copied by hand), move it out of the
+skills folder first, so Codex does not find two skills named x402, then run the block:
+
+```bash
+mv "$HOME/.agents/skills/x402" "$HOME/codex-x402-old"
+```
+
+### Coming from 0.2.0
+
+The block above updates a 0.2.0 clone in place. 0.2.0 kept no record of its
+payments, so 1.1.6 has nothing to resume from it and `retry-payment` cannot act on
+a 0.2.0 payment. If a 0.2.0 request ended without an answer, look at the recent
+actions in your wallet before asking for that work again. From 1.1.6 on, every
+payment is recorded in `~/.x402/pending/` before the wallet is called. Sessions
+cached by 0.2.0 are not read by 1.1.6 (it keys them per server and wallet); the
+first call to each agent signs in afresh.
+
+## Wallet
+
+1. **For a person: MetaNet Client.** Download it from [getmetanet.com](https://getmetanet.com)
+   and run it; it listens at `localhost:3321`, the default.
+2. **For an agent with no human: bsv-wallet-cli.** The self-hosted headless wallet
+   ([README](https://github.com/Calhooon/bsv-wallet-cli#readme)). Point the skill at
+   its loopback port: `export X402_WALLET_URL="http://127.0.0.1:<its port>"`.
 
 ## Use
 
-Launch Codex with full-auto mode (network access required for auth + payments):
+Codex finds any folder holding a `SKILL.md` under `~/.agents/skills/` (or
+`$CODEX_HOME/skills/`). The skill's commands reach the wallet on localhost and the
+agents over HTTPS, and write payment records under `~/.x402/` and sessions under
+`~/.local/share/brc31-sessions/`. Codex's sandbox blocks network access and writes
+outside the workspace by default, so approve the skill's commands when Codex asks to
+run them outside the sandbox. If a payment record cannot be written, no payment is
+made.
 
-```bash
-codex --full-auto
+Then ask:
+
 ```
-
-Then just ask:
-
-```
+> what x402 agents are available?
 > generate an image of a mountain sunset
-> search twitter for bitcoin scaling debates
-> what agents are available?
-> transcribe this audio file
+> read https://example.com as markdown
+> transcribe meeting.wav
 ```
 
-Codex picks up the x402 skill automatically and handles BRC-31 authentication + BRC-29 micropayments behind the scenes.
-
-## Manual test
-
-Verify the scripts work outside Codex:
+## Manual check
 
 ```bash
-HELPER="$HOME/.agents/skills/x402/scripts/brc31_helpers.py"
-if [ ! -f "$HELPER" ] && [ -n "${CODEX_HOME:-}" ]; then
-  HELPER="$CODEX_HOME/skills/x402/scripts/brc31_helpers.py"
-fi
-
-# List available agents
-python3 "$HELPER" list
-
-# Check wallet is running
-python3 "$HELPER" identity
-
-# Discover banana agent pricing
-python3 "$HELPER" discover banana
-
-# Check installed helper version
-python3 "$HELPER" --version
+SKILL="$HOME/.agents/skills/x402"
+PY="$SKILL/.venv/bin/python"
+"$PY" "$SKILL/scripts/brc31_helpers.py" list
+"$PY" "$SKILL/scripts/brc31_helpers.py" identity       # the wallet must be running
+"$PY" "$SKILL/scripts/brc31_helpers.py" discover reader
+cat "$SKILL/VERSION"
 ```
 
-## What's included
+## Commands
 
-| Agent | What it does | Cost |
-|:------|:-------------|:-----|
-| **banana** | AI image generation | ~$0.19/image |
-| **veo** | AI video generation with audio | ~$0.75-$1.50/clip |
-| **whisper** | Speech-to-text | ~$0.0006/min |
-| **x-research** | Twitter/X search | ~$0.005-$0.06/req |
-| **nanostore** | File hosting | ~$0.0004/MB/yr |
+`list`, `discover`, `auth`, `pay`, `retry-payment`, `import-refund`, `upload`,
+`identity`, `execute-action`, `session`: see [SKILL.md](SKILL.md). If `pay` names a
+saved payment and a `retry-payment` command, run that command; it presents the same
+payment again and never makes a new one.
 
-## Requirements
+## How this skill stays in step with the helper
 
-- macOS (MetaNet Client)
-- Python 3.8+
-- [Codex CLI](https://github.com/openai/codex) (`npm i -g @openai/codex`)
-- [MetaNet Client](https://getmetanet.com) running at localhost:3321
+One implementation of paying: the helper's. This repository carries, byte for byte,
+the helper's `skills/x402/lib/`, `scripts/brc31_helpers.py`, `cli.py` and
+`requirements.txt` (at `lib/`, `scripts/`, `cli.py`, `requirements.txt` here), and
+under `upstream/` the helper's tests, the documents they read, its reference-check
+harness and its license. `HELPER_SOURCE.json` names the helper commit and the SHA-256
+of every carried file. What is Codex's own: `SKILL.md`, this README, `CHANGELOG.md`,
+`agents/openai.yaml` and `tools/`.
+
+```bash
+python3 tools/sync_helper.py verify      # offline: no carried byte has changed
+python3 tools/sync_helper.py check       # online: the carried bytes are the recorded commit's
+python3 tools/sync_helper.py refresh <commit>   # take a new helper release (commit, tag or branch)
+python3 tools/run_tests.py               # drift check, this skill's tests, the helper's own suite
+python3 tools/run_tests.py --reference   # plus the helper's reference check (node 22)
+sh tools/smoke.sh                        # the skill's commands against a stub wallet and a local door
+```
+
+The tests need `requests` and `pytest` (`"$SKILL/.venv/bin/python" -m pip install pytest`).
+A carried file edited here, added to a carried folder, or missing fails
+`tests/test_drift.py`; a fix to paying belongs in the helper, then `refresh`.
+
+## License
+
+Apache 2.0 for this repository's own files. The carried helper code is MIT
+(`upstream/LICENSE`).

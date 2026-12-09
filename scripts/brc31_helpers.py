@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""BRC-31/BRC-29 CLI helpers for use in the Codex x402 skill.
+"""BRC-31/BRC-29 CLI helpers for use in Claude /x402 skill.
 
 Usage:
-  brc31_helpers.py --version                       Print helper version
   brc31_helpers.py list                            List agents from x402agency.com registry
   brc31_helpers.py identity                        Get wallet identity key
   brc31_helpers.py discover <name_or_url>          Fetch /.well-known/x402-info manifest
   brc31_helpers.py handshake <server_url>          BRC-31 handshake
   brc31_helpers.py session <server_url>            Show stored session JSON
+  brc31_helpers.py session --clear-all --dry-run    List session files without deletion
+  brc31_helpers.py session --clear-all              List and clear all stored sessions
   brc31_helpers.py auth <METHOD> <url> [body]      Authenticated request
   brc31_helpers.py pay <METHOD> <url> [body]       Auth + payment request
+  brc31_helpers.py retry-payment <saved-file> [--sign-multipart off|on|auto | --sign-multipart-whole]
+                                                   Present the identical saved payment again
+  brc31_helpers.py import-refund <saved-file>      Import a saved refund without resending
+  brc31_helpers.py upload <file> [server] [retention_min] [--public-base URL]
+                                                   UHRP file upload (pay /upload + PUT + public URL)
   brc31_helpers.py execute-action <json>           Execute a pending action template (broadcasts tx)
 """
 import sys
@@ -22,21 +28,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from lib.handshake import do_handshake, get_or_create_session
 from lib.auth_request import authenticated_request
-from lib.payment import paid_request
-from lib.session import load_session
+from lib.payment import paid_request, retry_payment, import_refund
 from lib.metanet import get_identity_key
+from lib.upload import do_upload, DEFAULT_RETENTION_MINUTES, DEFAULT_STORAGE_SERVER
 from lib import registry
-
-
-def get_version():
-    """Read VERSION from project root."""
-    root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    version_file = os.path.join(root_dir, "VERSION")
-    try:
-        with open(version_file, "r", encoding="utf-8") as f:
-            return f.read().strip()
-    except Exception:
-        return "unknown"
 
 
 def discover(manifest_url):
@@ -63,6 +58,13 @@ def discover(manifest_url):
         return {"error": str(e)}
 
 
+def _pay_from_args():
+    method = sys.argv[2].upper()
+    url = registry.resolve(sys.argv[3])
+    body = sys.argv[4] if len(sys.argv) > 4 else None
+    return paid_request(method, url, body=body)
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -70,10 +72,7 @@ def main():
 
     cmd = sys.argv[1]
 
-    if cmd in ("version", "--version", "-v"):
-        print(get_version())
-
-    elif cmd == "list":
+    if cmd == "list":
         agents = registry.list_agents()
         print(json.dumps(agents, indent=2))
 
@@ -92,13 +91,9 @@ def main():
         print(json.dumps(session.to_dict(), indent=2))
 
     elif cmd == "session":
-        url = sys.argv[2]
-        session = load_session(url)
-        if session:
-            print(json.dumps(session.to_dict(), indent=2))
-        else:
-            print("null")
-            sys.exit(1)
+        from cli import build_parser, cmd_session
+        args = build_parser().parse_args(sys.argv[1:])
+        sys.exit(cmd_session(args))
 
     elif cmd == "auth":
         method = sys.argv[2].upper()
@@ -107,47 +102,78 @@ def main():
         resp = authenticated_request(method, url, body=body)
         result = {
             "status": resp.status_code,
+            "verdict": resp.signature_verdict,
             "headers": dict(resp.headers),
             "body": resp.text,
         }
+        # A status poll can carry a deferred refund the door serves once (issue #8).
+        from lib.refund import import_served_refund
+        refund = import_served_refund(resp)
+        if refund is not None:
+            result["refund"] = refund
         print(json.dumps(result, indent=2))
+        if resp.signature_verdict != "signed" or (refund is not None and not refund.get("accepted")):
+            sys.exit(1)
 
-    elif cmd == "pay":
-        method = sys.argv[2].upper()
-        url = registry.resolve(sys.argv[3])
-        body = sys.argv[4] if len(sys.argv) > 4 else None
-        resp = paid_request(method, url, body=body)
+    elif cmd == "import-refund":
+        print(json.dumps(import_refund(sys.argv[2]), indent=2))
+
+    elif cmd in ("pay", "retry-payment"):
+        if cmd == "retry-payment":
+            # The multipart signing form is read at retry time: the
+            # X402_SIGN_MULTIPART_BOUNDARY switch, --sign-multipart off|on|auto,
+            # or --sign-multipart-whole (the same as --sign-multipart on).
+            rest = sys.argv[2:]
+            form = None
+            for i, a in enumerate(rest):
+                if a.startswith("--sign-multipart="):
+                    form = a.split("=", 1)[1]
+                    rest = rest[:i] + rest[i + 1:]
+                    break
+                if a == "--sign-multipart":
+                    if i + 1 >= len(rest):
+                        print("--sign-multipart needs a form: off, on or auto", file=sys.stderr)
+                        sys.exit(2)
+                    form = rest[i + 1]
+                    rest = rest[:i] + rest[i + 2:]
+                    break
+            args = [a for a in rest if a != "--sign-multipart-whole"]
+            whole = True if len(args) < len(rest) else None
+            if form is not None:
+                resp = retry_payment(args[0], signing=form)
+            else:
+                resp = retry_payment(args[0], sign_whole=whole)
+        else:
+            from lib.payment import open_records_notice
+            notice = open_records_notice()
+            if notice:
+                print(notice, file=sys.stderr)
+            resp = _pay_from_args()
         result = {
             "status": resp.status_code,
+            "verdict": resp.signature_verdict,
             "headers": dict(resp.headers),
             "body": resp.text,
         }
+        if hasattr(resp, "refund_result"):
+            result["refund"] = resp.refund_result
+        if hasattr(resp, "payment_state"):
+            result["payment"] = resp.payment_state
+        if resp.signature_verdict != "signed":
+            print(json.dumps(result, indent=2))
+            sys.exit(1)
         # Parse response body once for auto-detection
         body_parsed = None
         try:
             body_parsed = resp.json()
         except Exception:
             pass
-        # Auto-detect and process refund in response
-        try:
-            if isinstance(body_parsed, dict):
-                refund_data = body_parsed.get("refund")
-                if refund_data and isinstance(refund_data, dict) and not refund_data.get("already_refunded"):
-                    from lib.refund import parse_refund, process_refund
-                    refund_info = parse_refund(body_parsed)
-                    if refund_info:
-                        try:
-                            refund_result = process_refund(refund_info)
-                            result["refund"] = {
-                                "processed": True,
-                                "accepted": refund_result.get("accepted", False),
-                                "satoshis": refund_info.satoshis,
-                                "txid": refund_info.txid,
-                            }
-                        except Exception as e:
-                            result["refund"] = {"processed": False, "error": str(e)}
-        except Exception:
-            pass
+        # A no-payment status poll can also carry a deferred refund.
+        if not hasattr(resp, "refund_result") and not hasattr(resp, "payment_state"):
+            from lib.refund import import_served_refund
+            refund = import_served_refund(resp)
+            if refund is not None:
+                result["refund"] = refund
         # Detect action template — return for user confirmation, DON'T auto-execute
         try:
             if isinstance(body_parsed, dict):
@@ -162,6 +188,27 @@ def main():
                         result["pending_action"]["costs"] = costs_data
         except Exception:
             pass
+        print(json.dumps(result, indent=2))
+        if "refund" in result and not result["refund"].get("accepted"):
+            # A refund the wallet did not take is saved; its import-refund command is printed.
+            sys.exit(1)
+
+    elif cmd == "upload":
+        # upload <file> [server] [retention_min] [--public-base URL]
+        rest = sys.argv[2:]
+        public_base = None
+        if "--public-base" in rest:
+            i = rest.index("--public-base")
+            public_base = rest[i + 1]
+            del rest[i : i + 2]
+        if len(rest) < 1:
+            print(json.dumps({"error": "UsageError",
+                              "message": "upload <file> [server] [retention_min] [--public-base URL]"}))
+            sys.exit(1)
+        file_path = rest[0]
+        server = rest[1] if len(rest) > 1 else DEFAULT_STORAGE_SERVER
+        retention = int(rest[2]) if len(rest) > 2 else DEFAULT_RETENTION_MINUTES
+        result = do_upload(file_path, server, retention_minutes=retention, public_base=public_base)
         print(json.dumps(result, indent=2))
 
     elif cmd == "execute-action":
@@ -188,4 +235,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as e:
+        # Emit a clean JSON error instead of a raw traceback so callers
+        # (the /x402 skill) can always parse stdout. Common cases: wallet
+        # not running, wallet approval timeout, network errors.
+        print(json.dumps({"error": type(e).__name__, "message": str(e)}, indent=2))
+        sys.exit(1)
