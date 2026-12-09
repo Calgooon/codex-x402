@@ -24,10 +24,16 @@ The Codex skill now runs the x402 helper's own code, unchanged, at the helper's 
 - **Install and update:** two commands install (`git clone`, then `setup`, which makes a
   virtual environment inside the skill folder with `requests`, so no package goes into
   the system Python: PEP 668); one command updates any earlier clone:
-  `git -C ~/.agents/skills/x402 pull --ff-only && ~/.agents/skills/x402/setup`.
-- **`setup`** (POSIX sh) finds Python 3.8 or later and says what to install if it is
-  missing or too old, creates or refreshes the environment, rebuilds it if Python was
-  upgraded under it, is safe to run again, and ends with the version it set up.
+  `git -C ~/.agents/skills/x402 pull --ff-only -q && ~/.agents/skills/x402/setup`.
+- **`setup`** (POSIX sh) needs Python 3.10 or later (`setup` finds one; if none is
+  installed it says how to get one): it tries `python3`, then `python3.14` down to
+  `python3.10`, then the usual Homebrew folders, and names what it found when none is new
+  enough. It creates or refreshes the environment, rebuilds one whose Python no longer runs,
+  is too old or has lost pip, works through a symlink, keeps a working environment when it
+  cannot reach the package index (exit 0, "could not check for updates"), is safe to run
+  again, and says ready only after the helper imports with the environment's Python.
+- **Long calls:** SKILL.md tells Codex to run `pay`, `retry-payment` and `upload` with a
+  long timeout, and what to do after one was cut off: `retry-payment`, never `pay`.
 - **Coming from 0.2.0:** 0.2.0 kept no record of its payments; there is nothing for
   `retry-payment` to resume from it.
 - **In step with the helper:** `HELPER_SOURCE.json` names the helper commit and the

@@ -5,15 +5,26 @@
 #   ~/.agents/skills/x402/setup
 #
 # Nothing is installed into the system Python. PYTHON=/path/to/python3 picks
-# the interpreter.
+# the interpreter; otherwise setup looks for the newest one it can use.
 set -eu
 
-MIN_MAJOR=3
-MIN_MINOR=8
+# The Python the carried helper needs. This is the one place the floor is
+# stated: a helper release that runs on an older Python changes only this line.
+MIN_MAJOR=3 MIN_MINOR=10
 
-DIR=$(cd "$(dirname "$0")" && pwd)
+# The skill's real folder, also when this file is reached through a symlink.
+SELF=$0
+while [ -L "$SELF" ]; do
+  LINK=$(readlink "$SELF")
+  case $LINK in
+    /*) SELF=$LINK ;;
+    *) SELF=$(dirname "$SELF")/$LINK ;;
+  esac
+done
+DIR=$(cd -P "$(dirname "$SELF")" && pwd)
 VENV="$DIR/.venv"
 VERSION=$(cat "$DIR/VERSION" 2>/dev/null || echo unknown)
+FLOOR="$MIN_MAJOR.$MIN_MINOR"
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   BOLD=$(printf '\033[1m'); DIM=$(printf '\033[2m'); RESET=$(printf '\033[0m')
@@ -28,45 +39,103 @@ fail() {
   exit 1
 }
 
-PY=${PYTHON:-python3}
-if ! command -v "$PY" >/dev/null 2>&1; then
-  fail "Python 3 is not installed (no \"$PY\" on your PATH)." \
-    "Install Python $MIN_MAJOR.$MIN_MINOR or later, then run this again:" \
-    "  macOS:          brew install python   (or https://www.python.org/downloads/)" \
-    "  Debian/Ubuntu:  sudo apt install python3 python3-venv"
+if [ ! -f "$DIR/requirements.txt" ] || [ ! -d "$DIR/lib" ]; then
+  fail "this is not the skill's folder ($DIR has no requirements.txt or lib)." \
+    "Run setup from the cloned skill, for example ~/.agents/skills/x402/setup"
 fi
 
-if ! "$PY" -c "import sys; sys.exit(0 if sys.version_info >= ($MIN_MAJOR, $MIN_MINOR) else 1)" 2>/dev/null; then
-  HAVE=$("$PY" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo unknown)
-  fail "Python $HAVE is too old; the skill needs Python $MIN_MAJOR.$MIN_MINOR or later." \
-    "Install a newer Python 3, then run this again."
-fi
+# "3.12" for an interpreter that runs, nothing otherwise.
+py_version() {
+  "$1" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || true
+}
 
-# A venv whose Python no longer runs (Python itself was upgraded or moved) is rebuilt.
-if [ -d "$VENV" ] && ! "$VENV/bin/python" -c "import sys" >/dev/null 2>&1; then
-  printf '%sThe environment no longer runs; rebuilding it.%s\n' "$DIM" "$RESET"
-  rm -rf "$VENV"
-fi
+# True when a "major.minor" version meets the floor.
+meets_floor() {
+  _maj=${1%%.*}; _min=${1#*.}
+  case $_maj$_min in ''|*[!0-9]*) return 1 ;; esac
+  [ "$_maj" -gt "$MIN_MAJOR" ] || { [ "$_maj" -eq "$MIN_MAJOR" ] && [ "$_min" -ge "$MIN_MINOR" ]; }
+}
 
-if [ ! -x "$VENV/bin/python" ]; then
-  printf '%sCreating the environment in %s%s\n' "$DIM" "$VENV" "$RESET"
-  if ! "$PY" -m venv "$VENV" >/dev/null 2>&1; then
-    rm -rf "$VENV"
-    fail "Python could not create a virtual environment." \
-      "On Debian or Ubuntu: sudo apt install python3-venv" \
-      "then run this again."
+how_to_get_python() {
+  case $(uname -s 2>/dev/null) in
+    Darwin) echo "Install a newer one with Homebrew (brew install python@3.13), or the installer from https://www.python.org/downloads/, then run this again." ;;
+    *) echo "Install python3.$MIN_MINOR or later from your package manager (for example python3.12 and python3.12-venv), or from https://www.python.org/downloads/, then run this again." ;;
+  esac
+}
+
+PY=''
+if [ -n "${PYTHON:-}" ]; then
+  HAVE=$(py_version "$PYTHON")
+  if [ -z "$HAVE" ]; then
+    fail "PYTHON=$PYTHON does not run." "$(how_to_get_python)"
+  fi
+  if ! meets_floor "$HAVE"; then
+    fail "Python $HAVE (PYTHON=$PYTHON) is too old; the skill needs Python $FLOOR or later." \
+      "$(how_to_get_python)"
+  fi
+  PY=$PYTHON
+else
+  # python3 first, then versioned names on the PATH, then the usual Homebrew
+  # folders. X402_PYTHON_DIRS replaces those folders (tests use it).
+  FOUND=''
+  CANDIDATES="python3 python3.14 python3.13 python3.12 python3.11 python3.10"
+  for d in ${X402_PYTHON_DIRS-/opt/homebrew/bin /usr/local/bin}; do
+    CANDIDATES="$CANDIDATES $d/python3 $d/python3.14 $d/python3.13 $d/python3.12 $d/python3.11 $d/python3.10"
+  done
+  for c in $CANDIDATES; do
+    p=$(command -v "$c" 2>/dev/null) || continue
+    v=$(py_version "$p")
+    [ -n "$v" ] || continue
+    if meets_floor "$v"; then PY=$p; break; fi
+    [ -n "$FOUND" ] || FOUND="Python $v at $p"
+  done
+  if [ -z "$PY" ]; then
+    if [ -n "$FOUND" ]; then
+      fail "Found $FOUND; the skill needs Python $FLOOR or later." "$(how_to_get_python)"
+    fi
+    fail "Python 3 is not installed; the skill needs Python $FLOOR or later." "$(how_to_get_python)"
   fi
 fi
 
-printf '%sInstalling requirements%s\n' "$DIM" "$RESET"
-if ! "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check \
-     --upgrade -r "$DIR/requirements.txt"; then
-  fail "pip could not install the requirements (see above)." \
-    "Check your network connection, then run this again."
+# An environment is rebuilt when its Python no longer runs (Python was upgraded
+# or moved), is older than the floor, or has lost pip (an interrupted setup).
+if [ -d "$VENV" ]; then
+  VV=$(py_version "$VENV/bin/python")
+  if [ -z "$VV" ] || ! meets_floor "$VV" ||
+     ! "$VENV/bin/python" -m pip --version >/dev/null 2>&1; then
+    printf '%sThe environment cannot be used as it is; rebuilding it.%s\n' "$DIM" "$RESET"
+    rm -rf "$VENV"
+  fi
 fi
 
-if ! "$VENV/bin/python" -c "import requests" >/dev/null 2>&1; then
-  fail "the environment was set up but cannot import requests." \
+if [ ! -x "$VENV/bin/python" ]; then
+  printf '%sCreating the environment in %s with Python %s%s\n' "$DIM" "$VENV" "$(py_version "$PY")" "$RESET"
+  if ! "$PY" -m venv "$VENV" >/dev/null 2>&1; then
+    rm -rf "$VENV"
+    fail "Python could not create a virtual environment." \
+      "On Debian or Ubuntu, install the venv package for your Python (for example python3.12-venv), then run this again."
+  fi
+fi
+
+# The helper imported with the environment's Python: "ready" is said only after this passes.
+helper_imports() {
+  (cd "$DIR" && "$VENV/bin/python" -c "import sys; sys.path.insert(0, '.'); import lib.payment, lib.upload, lib.refund, lib.session" >/dev/null 2>&1)
+}
+
+printf '%sInstalling requirements%s\n' "$DIM" "$RESET"
+if ! "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check --no-cache-dir \
+     --upgrade -r "$DIR/requirements.txt"; then
+  if helper_imports; then
+    printf 'Could not check for updates (offline?); kept the working environment.\n'
+  else
+    fail "pip could not install the requirements (see above)." \
+      "Check your network connection, then run this again."
+  fi
+fi
+
+if ! helper_imports; then
+  ERR=$(cd "$DIR" && "$VENV/bin/python" -c "import sys; sys.path.insert(0, '.'); import lib.payment, lib.upload, lib.refund, lib.session" 2>&1 | tail -n 1)
+  fail "the environment was set up but the helper does not import: $ERR" \
     "Remove $VENV and run this again."
 fi
 
