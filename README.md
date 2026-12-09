@@ -7,7 +7,7 @@ host files, from the [x402agency.com](https://x402agency.com) directory.
 Version 1.1.6. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
 own code, unchanged, so it behaves exactly as the helper 1.1.6 does. This release
 pays once per request: the payment is recorded before the wallet is asked, and a
-lost answer is presented again with the same payment, never paid twice.
+lost answer is presented again with the same payment.
 
 ## Install, or update from any earlier copy
 

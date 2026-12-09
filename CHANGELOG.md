@@ -8,7 +8,7 @@ The Codex skill now runs the x402 helper's own code, unchanged, at the helper's 
 - **This release pays once per request.** Before the wallet's `createAction` is called,
   the request's record is written to `~/.x402/pending/`; the wallet is asked to pay at
   most once per request. A lost or slow answer is looked up in the wallet and presented
-  again with the same payment while the quote window is open, never paid again.
+  again with the same payment while the quote window is open.
 - **`retry-payment <record>`** presents a recorded payment again; **`import-refund
   <record>`** imports a saved refund. `pay` lists the records `retry-payment` can still
   act on before it pays.
