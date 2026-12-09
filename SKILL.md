@@ -30,8 +30,8 @@ PY="$X402_DIR/.venv/bin/python"; [ -x "$PY" ] || PY=python3
 ```
 
 If `HELPER` does not exist, ask the user where the skill is installed. If
-`"$PY" -c "import requests"` fails, give the user the install step from the
-README (a virtual environment inside the skill folder); do not run
+`"$PY" -c "import requests"` fails, ask the user to run `"$X402_DIR/setup"`
+(it makes a virtual environment inside the skill folder); do not run
 `pip install` into the system Python.
 
 ### Sandbox

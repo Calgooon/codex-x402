@@ -21,10 +21,13 @@ The Codex skill now runs the x402 helper's own code, unchanged, at the helper's 
 - **Large payments** travel in a BRC-105 multipart body above 8,192 bytes, with the
   helper's signing switch (`X402_SIGN_MULTIPART_BOUNDARY`: `off`, `on`, `auto`).
 - **`upload`** pays for and uploads a file to `bsv-storage` and returns its public URL.
-- **Install and update:** two commands install (`git clone`, then a virtual environment
-  inside the skill folder with `requests`, so no package goes into the system Python:
-  PEP 668); `git -C ~/.agents/skills/x402 pull --ff-only` and the second command again
-  update any earlier clone.
+- **Install and update:** two commands install (`git clone`, then `setup`, which makes a
+  virtual environment inside the skill folder with `requests`, so no package goes into
+  the system Python: PEP 668); one command updates any earlier clone:
+  `git -C ~/.agents/skills/x402 pull --ff-only && ~/.agents/skills/x402/setup`.
+- **`setup`** (POSIX sh) finds Python 3.8 or later and says what to install if it is
+  missing or too old, creates or refreshes the environment, rebuilds it if Python was
+  upgraded under it, is safe to run again, and ends with the version it set up.
 - **Coming from 0.2.0:** 0.2.0 kept no record of its payments; there is nothing for
   `retry-payment` to resume from it.
 - **In step with the helper:** `HELPER_SOURCE.json` names the helper commit and the

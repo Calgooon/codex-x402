@@ -28,3 +28,34 @@ jobs:
         run: python3 tools/run_tests.py --reference
       - name: The skill's commands against a stub wallet and a local door
         run: sh tools/smoke.sh --offline
+
+  install:
+    # The two install paths exactly as a user types them, in a scratch HOME on a
+    # clean runner with the system python3: a fresh clone, and an update from 0.2.0.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: This tree as the clone source (the public URL serves main)
+        run: git branch -f ci-head HEAD
+      - name: Clean machine, clone then setup
+        run: |
+          export HOME="$RUNNER_TEMP/clean"; mkdir -p "$HOME"
+          git clone "$GITHUB_WORKSPACE" ~/.agents/skills/x402
+          git -C ~/.agents/skills/x402 checkout -q ci-head
+          ~/.agents/skills/x402/setup | tee "$RUNNER_TEMP/clean.out"
+          tail -n 1 "$RUNNER_TEMP/clean.out" | grep -qx "x402 $(cat VERSION) is ready. Start Codex and ask: what x402 agents are available?"
+          ~/.agents/skills/x402/setup
+          ~/.agents/skills/x402/.venv/bin/python -c "import requests"
+      - name: From the 0.2.0 copy, update then setup
+        run: |
+          export HOME="$RUNNER_TEMP/old"; mkdir -p "$HOME"
+          git clone "$GITHUB_WORKSPACE" ~/.agents/skills/x402
+          git -C ~/.agents/skills/x402 checkout -q -B main 2f9f89b
+          test ! -e ~/.agents/skills/x402/setup
+          git -C ~/.agents/skills/x402 branch -q --set-upstream-to=origin/ci-head main
+          git -C ~/.agents/skills/x402 pull --ff-only && ~/.agents/skills/x402/setup | tee "$RUNNER_TEMP/old.out"
+          test "$(cat ~/.agents/skills/x402/VERSION)" = "$(cat VERSION)"
+          tail -n 1 "$RUNNER_TEMP/old.out" | grep -q "is ready"
+          ~/.agents/skills/x402/.venv/bin/python -c "import requests"

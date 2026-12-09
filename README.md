@@ -15,13 +15,15 @@ Needs git, Python 3.8 or later, and a BRC-100 wallet (below). Two commands:
 
 ```bash
 git clone https://github.com/Calgooon/codex-x402.git ~/.agents/skills/x402
-cd ~/.agents/skills/x402 && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+~/.agents/skills/x402/setup
 ```
 
-The helper needs one package, `requests`. It goes into a virtual environment inside
+`setup` puts the helper's one package, `requests`, into a virtual environment inside
 the skill folder (`.venv`, ignored by git), so nothing is installed into the system
 Python and the "externally managed environment" refusal (PEP 668) does not arise.
-The skill runs its commands with that environment's Python.
+It says what to install if Python is missing or older than 3.8, is safe to run again,
+and ends by naming the version it set up. The skill runs its commands with that
+environment's Python.
 
 If your setup uses `CODEX_HOME`, use `$CODEX_HOME/skills/x402` in place of
 `~/.agents/skills/x402`.
@@ -29,13 +31,11 @@ If your setup uses `CODEX_HOME`, use `$CODEX_HOME/skills/x402` in place of
 ## Update, or upgrade an older copy
 
 ```bash
-git -C ~/.agents/skills/x402 pull --ff-only
+git -C ~/.agents/skills/x402 pull --ff-only && ~/.agents/skills/x402/setup
 ```
 
-then run the second install command again (it creates the virtual environment if the
-copy had none and keeps `requests` present). If you upgrade Python itself and the
-skill reports a broken environment, run `python3 -m venv --clear ~/.agents/skills/x402/.venv`
-and the second install command again.
+`setup` creates the virtual environment if the copy had none, refreshes `requests`,
+and rebuilds the environment if Python itself was upgraded under it.
 
 **If `~/.agents/skills/x402` exists but is not a git clone** (copied by hand), move it
 out of the skills folder first, so Codex does not find two skills named x402, then

@@ -1,0 +1,74 @@
+#!/bin/sh
+# Set up (or refresh) the x402 Codex skill: a virtual environment inside this
+# folder with the helper's one package. Safe to run again, after every update.
+#
+#   ~/.agents/skills/x402/setup
+#
+# Nothing is installed into the system Python. PYTHON=/path/to/python3 picks
+# the interpreter.
+set -eu
+
+MIN_MAJOR=3
+MIN_MINOR=8
+
+DIR=$(cd "$(dirname "$0")" && pwd)
+VENV="$DIR/.venv"
+VERSION=$(cat "$DIR/VERSION" 2>/dev/null || echo unknown)
+
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  BOLD=$(printf '\033[1m'); DIM=$(printf '\033[2m'); RESET=$(printf '\033[0m')
+else
+  BOLD=''; DIM=''; RESET=''
+fi
+
+fail() {
+  printf 'x402 setup: %s\n' "$1" >&2
+  shift
+  for line in "$@"; do printf '  %s\n' "$line" >&2; done
+  exit 1
+}
+
+PY=${PYTHON:-python3}
+if ! command -v "$PY" >/dev/null 2>&1; then
+  fail "Python 3 is not installed (no \"$PY\" on your PATH)." \
+    "Install Python $MIN_MAJOR.$MIN_MINOR or later, then run this again:" \
+    "  macOS:          brew install python   (or https://www.python.org/downloads/)" \
+    "  Debian/Ubuntu:  sudo apt install python3 python3-venv"
+fi
+
+if ! "$PY" -c "import sys; sys.exit(0 if sys.version_info >= ($MIN_MAJOR, $MIN_MINOR) else 1)" 2>/dev/null; then
+  HAVE=$("$PY" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo unknown)
+  fail "Python $HAVE is too old; the skill needs Python $MIN_MAJOR.$MIN_MINOR or later." \
+    "Install a newer Python 3, then run this again."
+fi
+
+# A venv whose Python no longer runs (Python itself was upgraded or moved) is rebuilt.
+if [ -d "$VENV" ] && ! "$VENV/bin/python" -c "import sys" >/dev/null 2>&1; then
+  printf '%sThe environment no longer runs; rebuilding it.%s\n' "$DIM" "$RESET"
+  rm -rf "$VENV"
+fi
+
+if [ ! -x "$VENV/bin/python" ]; then
+  printf '%sCreating the environment in %s%s\n' "$DIM" "$VENV" "$RESET"
+  if ! "$PY" -m venv "$VENV" >/dev/null 2>&1; then
+    rm -rf "$VENV"
+    fail "Python could not create a virtual environment." \
+      "On Debian or Ubuntu: sudo apt install python3-venv" \
+      "then run this again."
+  fi
+fi
+
+printf '%sInstalling requirements%s\n' "$DIM" "$RESET"
+if ! "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check \
+     --upgrade -r "$DIR/requirements.txt"; then
+  fail "pip could not install the requirements (see above)." \
+    "Check your network connection, then run this again."
+fi
+
+if ! "$VENV/bin/python" -c "import requests" >/dev/null 2>&1; then
+  fail "the environment was set up but cannot import requests." \
+    "Remove $VENV and run this again."
+fi
+
+printf '%sx402 %s is ready.%s Start Codex and ask: what x402 agents are available?\n' \
+  "$BOLD" "$VERSION" "$RESET"
