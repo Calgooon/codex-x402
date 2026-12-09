@@ -22,7 +22,7 @@ git clone https://github.com/Calgooon/codex-x402.git ~/.agents/skills/x402
 `setup` puts the helper's one package, `requests`, into a virtual environment inside
 the skill folder (`.venv`, ignored by git), so nothing is installed into the system
 Python and the "externally managed environment" refusal (PEP 668) does not arise.
-It uses the newest Python 3.10 or later it can find (`python3`, then `python3.14` down to
+It uses the first Python 3.10 or later it finds (`python3`, then `python3.14` down to
 `python3.10`, then the usual Homebrew folders); macOS's own `python3` is 3.9, too old for
 the helper. It is safe to run again, works offline once set up (it says it could not check
 for updates), and says the skill is ready only after the helper has imported in that
