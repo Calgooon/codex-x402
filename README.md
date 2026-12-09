@@ -23,7 +23,7 @@ else
   git clone https://github.com/Calgooon/codex-x402.git "$SKILL"
 fi
 python3 -m venv "$SKILL/.venv"
-"$SKILL/.venv/bin/python" -m pip install -q -r "$SKILL/requirements.txt"
+"$SKILL/.venv/bin/python" -m pip install -q --disable-pip-version-check -r "$SKILL/requirements.txt"
 ```
 
 The helper needs one package, `requests`. It goes into a virtual environment inside
