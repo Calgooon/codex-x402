@@ -11,8 +11,8 @@ lost answer is presented again with the same payment.
 
 ## Install
 
-Needs git and Python 3.9 or later: the one your Mac has works. And a BRC-100 wallet
-(below). Two commands:
+Needs git and Python 3.9 or later: the one your Mac has works. You also need a
+BRC-100 wallet (below). Two commands:
 
 ```bash
 git clone https://github.com/Calgooon/codex-x402.git ~/.agents/skills/x402
@@ -23,8 +23,8 @@ git clone https://github.com/Calgooon/codex-x402.git ~/.agents/skills/x402
 the skill folder (`.venv`, ignored by git), so nothing is installed into the system
 Python and the "externally managed environment" refusal (PEP 668) does not arise.
 It uses your `python3`; on an older machine whose `python3` is below 3.9 it looks for a
-newer one, and if there is none it says how to get one. It is safe to run again, works offline once set up (it says it could not check
-for updates), and says the skill is ready only after the helper has imported in that
+newer one, and if there is none it says how to get one. It is safe to run again, works
+offline once set up (it says it could not check for updates), and says the skill is ready only after the helper has imported in that
 environment. The skill runs its commands with that environment's Python.
 
 ## Update, or upgrade an older copy
