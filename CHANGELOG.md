@@ -35,7 +35,7 @@ was 0.2.0; everything since is in this entry.)
   usual Homebrew folders, and names what it found when none is new enough, with how to
   get one. It creates or refreshes the environment, rebuilds one whose Python no longer runs,
   is too old or has lost pip, works through a symlink, keeps a working environment when it
-  cannot reach the package index (exit 0, "could not check for updates"), is safe to run
+  cannot reach the package index (pip prints retry warnings, then exit 0 and ready), is safe to run
   again, and says ready only after the helper imports with the environment's Python.
 - **Long calls:** SKILL.md tells Codex to run `pay`, `retry-payment` and `upload` with a
   long timeout, and what to do after one was cut off: `retry-payment`, never `pay`.

@@ -57,10 +57,20 @@ handshake. Check MetaNet Client with
 
 Codex stops a command after 10 seconds unless it is given a longer timeout, and a
 paid call can take minutes. **Run every `pay`, `retry-payment` and `upload` with
-`timeout_ms` of 1000000 (about 16 minutes).** If a `pay` was cut off, printed
-nothing, or answered 401: **never run `pay` again for that request.** Run
-`ls -t ~/.x402/pending/`, read the newest record, and run its `retry-payment`
-command; it presents the same payment and never makes a new one.
+`timeout_ms` of 1000000 (about 16 minutes).**
+
+**After a paid call fails for any reason (cut off, no output, a 401, or any
+refusal), never run `pay` again for that request: treat the payment as made,
+because the wallet sends it before the door answers and the helper keeps a
+record of it, so either present that same payment again with `retry-payment`,
+or stop and tell the user what happened and the payment's txid.** The record is
+`~/.x402/pending/<txid>.json` (named once the wallet has answered); `pay`
+prints its path, and if `pay` printed nothing, `ls -t ~/.x402/pending/` lists
+the newest first (a `refund-<txid>.json` is a refund, not a payment). The record
+holds no command; run `"$PY" "$HELPER" retry-payment ~/.x402/pending/<txid>.json`.
+It presents the same payment, never a new one, while the quote's five-minute
+window is open, and refuses after it: then stop and tell the user, with the
+txid.
 
 ### Commands
 
@@ -125,8 +135,10 @@ minutes; full `https://` URLs work and bypass it.
 - 408, 429, `retryable: true` and a retryable 503 (`ERR_PAYMENT_UNAVAILABLE`,
   `ERR_HEADER_SERVICE_UNAVAILABLE`) are handled by the helper: it presents the
   same payment again after `Retry-After`. A 202 is polled while the window is
-  open. Any other 4xx or a redirect stops with the record kept and the door's
-  code named.
+  open. Any other 4xx (400 `ERR_PAYMENT_INVALID` among them: a refusal that is
+  the payer's to correct) or a redirect stops with the record kept and the
+  door's code named. The payment may already have left the wallet: never pay
+  again; show the user the door's reason and the txid.
 - `pay` lists, before it pays, any record `retry-payment` can still act on.
 - A refund the wallet did not accept is saved with an `import-refund` command,
   and the command exits non-zero: run that command.

@@ -24,7 +24,8 @@ the skill folder (`.venv`, ignored by git), so nothing is installed into the sys
 Python and the "externally managed environment" refusal (PEP 668) does not arise.
 It uses your `python3`; on an older machine whose `python3` is below 3.9 it looks for a
 newer one, and if there is none it says how to get one. It is safe to run again, works
-offline once set up (it says it could not check for updates), and says the skill is ready only after the helper has imported in that
+offline once set up (pip prints a few retry warnings for some seconds, then the
+working environment is kept and setup ends ready, exit 0), and says the skill is ready only after the helper has imported in that
 environment. The skill runs its commands with that environment's Python.
 
 ## Update, or upgrade an older copy
