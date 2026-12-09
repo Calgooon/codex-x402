@@ -1,0 +1,296 @@
+# x402
+
+Claude Code skill for BSV micropayments. Discover, authenticate, and pay AI services with Bitcoin SV - all from natural language.
+
+## What It Does
+
+Say what you want. The skill handles the rest:
+
+```
+/x402 generate an image of a mountain sunset
+/x402 transcribe this audio file
+/x402 search twitter for AI agent discussions
+/x402 upload this file to bsv-storage for a year
+```
+
+Under the hood:
+
+1. **Discovers** available services from the [x402agency.com](https://x402agency.com) agent directory
+2. **Authenticates** with [BRC-31](https://brc.dev/31) mutual auth (automatic handshake + session caching)
+3. **Pays** with [BRC-29](https://brc.dev/29) micropayments (automatic 402 handling, transaction creation)
+4. **Refunds** automatically - both service-failure refunds (a paid request fails) and excess refunds (you overpaid a token-priced agent) are detected and internalized to your wallet with no manual steps
+
+## Available Services
+
+The skill discovers agents from [x402agency.com/.well-known/agents](https://x402agency.com/.well-known/agents):
+
+<!-- services:start -->
+| Agent | What it does | Price range | Delivery |
+|:------|:-------------|:------------|:---------|
+| Nano Banana 2.1 | New - launched 2026-10-06 · AI Image Generation with Search Grounding | $0.042-$0.14175 USD (per-resolution; 1K to 4K) | async |
+| Nano Banana 2 | AI Image Generation with Search Grounding | $0.08375-$0.18875 USD (per-resolution; 1K to 4K) | async |
+| Nano Banana Pro | AI Image Generation with Safety Controls | $0.1875-$0.375 USD (per-resolution; 1K to 4K) | async |
+| Veo Agent | AI Video Generation | $0.5-$1.5 USD (per-second; 4s silent to 8s + audio) | async |
+| Whisper Agent | Speech-to-Text | $0.0006375-$0.019125 USD (per-minute; 1 min to 30 min) | sync |
+| X Research Agent | Twitter/X Research API | $0.00625-$3.125 USD (per-resource; Counts: 1 page, mode recent to Search: limit 100, 5 pages (maximum)) | sync |
+| Kling Agent | AI Video Generation (Kling) | $0.175-$1.155 USD (per-second; v1 Standard 5s to v3 Standard 3s + audio + voice) | async |
+| 1Sat Agent | 1Sat Ordinals Inscriptions | $0.0001-$0.032 USD (per-byte (mining fee + 25%); 1 KB (200 sats min) to 500 KB max (64,000 sats)) | sync |
+| OpenAI Agent | AI Chat Completions (GPT-5.x) | $0.002079-$0.94035 USD (per-token; gpt-5-nano (4K out) to gpt-5.5-pro (4K out)) | sync |
+| Claude Agent | AI Chat Completions (Claude) | $0.02685-$0.2685 USD (per-token; claude-haiku-4-5 (4K out) to claude-fable-5 (4K out)) | sync |
+| PolyMirror Agent | Polymarket Whale Tracking | $0.005-$0.01 USD (per-request; /leaderboard to /trader) | sync |
+| BSV Storage | File Hosting (UHRP) | $0.0006083333333333333-$0.6083333333333334 USD (per-GB-month; 1 MB / 1 year (1,000-sat minimum) to 1 GB / 1 year (1,000-sat minimum)) | sync |
+| MessageBox | P2P Message Relay | $0 USD (recipient-controlled; Free delivery) | sync |
+| Web Reader Agent | URL → Clean Markdown | $0.003-$0.005 USD (per-request; Read URL to Web search) | sync |
+<!-- services:end -->
+
+Ranges use the minimum and maximum USD tier examples exactly as listed by the registry, with their labels and pricing model. They are not universal per-request quotes; use `discover` for endpoint pricing.
+
+Our `bsv-storage` server uses Cloudflare R2 for bytes and on-chain UHRP advertisements; the registry hosts its discovery manifest, and the helper derives downloads on `files.x402agency.com` automatically.
+
+## Install
+
+Requires [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and either wallet path below.
+
+```
+/plugin marketplace add calgooon/x402
+/plugin install x402@calgooon-x402
+```
+
+> **Troubleshooting:** If you get a "Failed to finalize marketplace cache" error, run `/plugin`, select **Manage marketplaces > Add marketplace**, and paste `https://github.com/Calgooon/x402`. Then run `/plugin install x402@calgooon-x402`.
+
+### Prerequisites
+
+Install **Python 3** with `requests` (`pip install requests`), then choose a wallet. Both paths speak BRC-100 over HTTP; the helper sends every wallet call to `X402_WALLET_URL`.
+
+1. **For a person: MetaNet Client.** Download [MetaNet Client](https://getmetanet.com) and run it at `localhost:3321`, the helper's default wallet URL.
+2. **For an agent with no human: bsv-wallet-cli.** Use the self-hosted headless daemon from the [public wallet README](https://github.com/Calhooon/bsv-wallet-cli#readme). Its current installation and inspection commands are:
+
+   ```sh
+   cargo install bsv-wallet-cli --version 0.7.4 --locked --root ./wallet-tools
+   ./wallet-tools/bin/bsv-wallet --help
+   ./wallet-tools/bin/bsv-wallet respend --help
+   ```
+
+   The wallet README names `daemon` for the monitor plus HTTP server and `serve` for the HTTP server alone. It directs readers to command help for arguments and to source for configuration defaults. It does not provide complete initialization/start commands, an identity command, funding commands, or the HTTP port. Follow that README and the installed command help to initialize, start, identify, and fund the wallet; those missing commands are not assumed here.
+
+   Once it is running, set the helper's URL to its configured loopback HTTP port, replacing `<its port>`:
+
+   ```sh
+   export X402_WALLET_URL="http://127.0.0.1:<its port>"
+   ```
+
+   Check the identity through the x402 helper:
+
+   ```sh
+   python3 skills/x402/scripts/brc31_helpers.py identity
+   ```
+
+## Usage
+
+The `/x402` command is the entry point. You can use it conversationally or with specific commands:
+
+### Natural language
+```
+/x402 generate a photo of a cat in a top hat
+/x402 upload report.pdf to bsv-storage for 1 year
+/x402 search twitter for "bitcoin scaling" from the last 24 hours
+/x402 transcribe meeting.wav
+```
+
+### Specific commands
+```
+/x402 list                              # List all agents in the directory
+/x402 discover banana                   # Show endpoints, pricing, schemas for an agent
+/x402 discover bsv-storage                # Registry-hosted storage discovery
+/x402 auth GET bsv-storage/list           # Authenticated request (no payment)
+/x402 pay POST banana/generate {"prompt":"a sunset"}  # Paid request
+```
+
+### Command reference
+
+| Command | What it does |
+|:--------|:-------------|
+| `/x402 list` | List all registered agents with capabilities and pricing |
+| `/x402 discover <agent>` | Fetch the x402-info manifest - endpoints, schemas, pricing, error codes |
+| `/x402 auth <METHOD> <agent/path>` | Make a BRC-31 authenticated request (no payment) |
+| `/x402 pay <METHOD> <agent/path> [body]` | Make an authenticated + paid request (auto-handles 402 flow, auto-internalizes refunds) |
+| `/x402 execute-action <json>` | Broadcast a pending action template (e.g. a 1Sat inscription) returned by `pay`, after you confirm |
+| `/x402 identity` | Show your wallet's identity key |
+| `/x402 session <url>` | Inspect a cached BRC-31 session |
+
+Agent names (`banana`, `bsv-storage`, `whisper`, etc.) resolve automatically. Full URLs work too.
+
+## Examples
+
+### Generate an image
+```
+/x402 generate a photo of a cat wearing a top hat
+→ discovers banana agent, pays ~9,000 sats, returns image URL
+```
+
+### Upload a file
+
+The upload command defaults to `bsv-storage` at `storage.x402agency.com`.
+Storage costs $0.05 per GB-month with a 1,000-sat minimum per upload.
+
+```
+/x402 upload report.pdf to bsv-storage for 1 year
+→ discovers bsv-storage, requests the exact quote (1,000-sat minimum), pays, PUTs the bytes, and verifies the public URL
+```
+
+### Search Twitter
+```
+/x402 find tweets about bitcoin scaling from the last 24 hours
+→ discovers x-research agent, pays ~3,000 sats, returns sorted results
+```
+
+### Transcribe audio
+```
+/x402 transcribe meeting.wav
+→ discovers whisper agent, pays based on audio length, returns text
+```
+
+### Inscribe an image as a 1Sat Ordinal
+```
+/x402 inscribe this image as an ordinal
+→ discovers 1sat-agent, pays service fee, builds script, wallet broadcasts, returns txid
+```
+
+## How It Works
+
+```
+/x402 <user request>
+  → skill runs `list` to find matching agent by capabilities
+  → skill runs `discover <agent>` to read the x402-info manifest
+  → skill reads endpoint schemas, pricing, auth requirements
+  → skill runs `pay POST <agent>/<endpoint> '{...}'`
+    → BRC-31 handshake (automatic, cached 1 hour)
+    → initial request → server returns 402 with price
+    → wallet creates payment transaction
+    → retry with x-bsv-payment header → server accepts, returns result
+  → skill presents result to user
+```
+
+All payment is automatic - no confirmation prompts for typical micropayments (1–100,000 sats).
+
+## Status
+
+| Version | State |
+|:--|:--|
+| **1.1.6** | Current. Either multipart signing form, one fallback, and a record of how each payment travelled. No default changed. |
+| 1.1.5 | Superseded. Update when convenient. |
+| 1.1.3, 1.1.4 | Superseded. Update. |
+| 1.1.2 and older | Superseded. **Update before the next payment.** |
+
+Installed copies update from the manifest's `version`: run `/plugin marketplace update calgooon-x402`, then `/plugin update x402@calgooon-x402` (or reinstall).
+
+## One payment per request
+
+Before the wallet is asked to pay, the helper writes down what it is about to pay: the request's id, the server and its identity key, the derivation prefix and suffix, the satoshis, and the payee script. The record is `~/.x402/pending/<id>.json`, readable only by you. The helper then calls the wallet's `createAction` once. When the wallet answers, the transaction joins the record, which is renamed `~/.x402/pending/<txid>.json`, and the payment is presented to the door.
+
+**No path calls `createAction` twice for one request.** If the wallet's answer is lost (a timeout, a dropped connection), the helper asks the wallet what it did (BRC-100 `listActions`, matched by the payment's payee script, which is unique to its prefix and suffix, compared lowercased; no label is used, because MetaNet Client asks permission for each new label). BRC-100 promises no order, so it reads the newest 50 actions from both ends of the wallet's list. It writes the answer into the record (the txid and its status, "not found yet", or "the wallet could not be asked") and stops, printing the record's path. A wallet that never answered may still be completing the payment (an approval prompt on screen): the helper then says the payment was not found YET, and that you should not pay again but approve or reject in the wallet and run `retry-payment <record>`, which only asks the wallet again, reaching back over every action since the first lookup. "It made no payment" is said only when the wallet answered with a refusal and lists no such payment; that record closes as `wallet-refused`. A record that once said `found` is never downgraded by a later miss. A transaction the helper never received cannot be presented; the record holds the txid, prefix and suffix the door's operator needs to take or return it.
+
+Every send of a presented payment carries the same bytes, re-signed, and never follows a redirect. The quote's five-minute window bounds when a send STARTS, never how long its answer takes: each send waits up to 900 seconds for its answer (`X402_PAID_TIMEOUT`, in seconds), because a generation job can take minutes, and a send that started inside the window and got no answer is presented once more after its timeout, even if the window has closed since. A door that journals its payments (nano-banana) answers that late send from its journal; most doors check the quote before the payment and answer `ERR_QUOTE_EXPIRED`, which after an earlier send means the door may already have taken it (the table below). A door's own answer, whenever it arrives, reaches you as that answer (its status, code and description), never relabelled as an expired quote. A paid GET or HEAD carries its payment in the header (it has no body), or is refused before the wallet is called if the door takes no header payment.
+
+`pay` lists, before it pays, any record `retry-payment` can still act on, each with its command: one holding no transaction (`creating`, `wallet-answer-lost`: the wallet can be asked again, at any age), or one in `presenting` whose quote window is still open. A record past its window, or closed out, is not listed again. `retry-payment` presents any record that holds a transaction again while its quote window is open (the same bytes can never pay twice), and refuses after it. It signs a multipart payment in the form you name with `--sign-multipart off|on|auto` (`--sign-multipart-whole` is `on`), else in the form the `X402_SIGN_MULTIPART_BOUNDARY` switch says at retry time (see "Large payments").
+
+### What the helper does with each answer
+
+| The door's answer to a presented payment | What the helper does | The record |
+|:--|:--|:--|
+| No answer (connection error, timeout), or a 5xx or 2xx without a body or a verified signature | Presents the SAME payment again after 2, 5 and 10 s while the quote window is open; a send that started inside the window and got no answer is presented once more even if the window has since closed | kept |
+| A redirect (any 3xx, signed or not) | Stops. A paid send never follows a redirect; names the target | kept; `retry-payment` presents the same payment while the window is open |
+| 408 or 429 (signed or not), or any signed answer with `retryable: true`, or signed 503 `ERR_PAYMENT_UNAVAILABLE` or `ERR_HEADER_SERVICE_UNAVAILABLE` | Presents the SAME payment again after `Retry-After` (seconds or an HTTP date; 5 s without it), up to six sends, while the window is open | kept |
+| 401 | One fresh handshake, then the SAME payment; a 401 after that stops, as the 4xx row below; for a multipart payment the stop names the `X402_SIGN_MULTIPART_BOUNDARY` switch and `retry-payment --sign-multipart`, and under `auto` an unsigned 401 first gets the SAME payment once more, signed in the other form | kept |
+| Any other 4xx without a verified signature (a proxy's 413, a 401 the fresh handshake did not cure) | Stops. Never pays again; names the txid and the record | kept; `retry-payment` presents the same payment while the window is open |
+| 4xx `ERR_QUOTE_EXPIRED` to the first send of a payment | Stops; the door says the quote expired before it took the payment | kept as `expired-unclaimed` |
+| 4xx `ERR_QUOTE_EXPIRED` to a payment presented again (after a lost answer, or by `retry-payment`) | Stops. Says the door may already have taken an earlier send (most doors check the quote before the payment), so you may have paid; never pays again; names the door's status or owed route if an earlier answer gave one, else the operator | kept as `expired-after-send` |
+| 409, or `ERR_PAYMENT_REPLAYED` (x402agency.com doors: presented twice, or still being processed; reference: its wallet did not newly accept) | Stops. After a send whose answer was lost: says the door took the first send, so you have paid and the answer was lost, and what to do | kept as `replayed-unconfirmed`; `retry-payment` presents the same payment while the window is open |
+| Any 402 (signed or not) | Stops. Never pays again; names the txid and the record | kept; `retry-payment` presents the same payment while the window is open |
+| Signed 202 | Presents the SAME payment again after `Retry-After` (at least 1 s), as often as the quote window allows; keeps any `prediction_id`, `job_id`, `poll_url` or `owed_url` it names | kept, with those fields |
+| A signed body carrying `refund` or `excessRefund` | Imports the refund into the wallet, then as 200 below | closed; if the wallet does not accept the refund, kept open with an `import-refund` command and the command exits non-zero |
+| Signed 200 | Returns the answer | closed: moved to `~/.x402/closed/` without the request body, headers or payment transaction, kept 30 days |
+| Any other signed status: any other 4xx (400 `ERR_PAYMENT_INVALID`, `ERR_INVALID_PAYMENT`, `ERR_INVALID_DERIVATION_PREFIX`, `ERR_MALFORMED_PAYMENT`, `ERR_PAYMENT_FAILED`; 413; 422 for a script the door declined to judge under its work bound), a 507, another 5xx, 201 | Stops. Never pays again; returns the answer and names the txid, the door's status, code and description, and the record, whenever the answer arrives | kept as `terminal-unresolved`; `retry-payment` presents the same payment while the window is open |
+| The quote window closes before a final answer (sends used up, or a 202 or 503 still pending) | Stops. Names the door's last answer, or that none arrived; if a send started, says the door may have taken the payment and names any status or owed route the door gave; if none started, says it was never presented | kept as `window-closed` |
+
+The codes are read under both the x402agency.com doors' names and the reference middleware's (`@bsv/payment-express-middleware`): `ERR_PAYMENT_INVALID` and `ERR_INVALID_PAYMENT` are the same row, and a 409 is a stop under either door, because the x402agency.com doors send it for a payment presented twice or still being processed and the reference sends it when its wallet did not newly accept the payment. A record is never deleted on a 409: if the door did not take the coins, the record is how they are found. When a 409 follows a send whose answer was lost, the helper says it plainly: the door took the first send, you have paid, the answer was lost; ask the door's status or owed route if it has one, otherwise give its operator the record's txid, prefix and suffix. The same holds for `ERR_QUOTE_EXPIRED`: on the first send of a payment it means the door took nothing, but to a payment presented before it means the door may already have taken the earlier send, because most doors check the quote before they look at the payment; the helper then says you may have paid, never pays again, and names the door's status or owed route if an earlier answer gave one (a signed 202's `prediction_id`, `poll_url`, `owed_url` are kept in the record), else the operator. A stopped record names its txid; `import-refund` imports a refund saved from a failed import.
+
+**What your disk keeps, and for how long.** Everything lives under `~/.x402/` (folders 0700, files 0600; session files in `~/.local/share/brc31-sessions/` are 0600 too). An open record in `~/.x402/pending/` holds what is needed to present the payment again: the request's URL, method, headers and body, the payment (its transaction, prefix and suffix), both identity keys, the satoshis, the payee script and the times. It stays until it is closed: no time limit, because it may be the only way to recover the coins. A refund the wallet did not accept is saved as `~/.x402/pending/refund-<txid>.json` with its `import-refund` command, until imported. A signed 200, an imported refund, or a wallet refusal closes the record: it moves to `~/.x402/closed/<txid>.json` keeping only the request id, txid, derivation prefix and suffix, satoshis, URL, method, server, state, the door's status and code, and the times; the request body, the caller's headers and the payment transaction are removed. A closed record is kept 30 days for your own audit (to match a wallet history line or a door's receipt to a request), then pruned on the next paid request. No wallet key and no session secret is ever written to a record.
+
+## Refunds
+
+A refund in any signed body is imported into the wallet: on the paid answer itself, and on a later poll of a job's `/status/{id}` with either `auth` or `pay`. A door marks a deferred refund delivered once it has served it, so poll with the helper, not with plain `curl`. A refund the wallet does not accept is saved to a record, with an `import-refund` command, and the command exits non-zero. `pay` and `retry-payment` print the payment's state (`payment`: txid, state, record, message) and any refund (`refund`).
+
+## Large payments
+
+**When the payment goes in the body.** A payment normally rides in the `x-bsv-payment` header. When the payment JSON is over 8,192 bytes and the door's 402 says `x-bsv-payment-transports: header,multipart`, the helper sends it in the request body instead, as a `multipart/form-data` body (the BRC-105 multipart amendment): part `x-bsv-payment` (`application/json`) first, then your request's own body as part `body` with its content type. The parts, their order and their headers are the reference's, byte for byte (ts-stack's `buildMultipartPayment`), and so is the boundary: `----BsvPayment` and 32 random hex characters, drawn again if it occurs in either part. A wallet holding coins descended from large transactions can make a payment of megabytes, and a CDN caps request headers; every x402agency.com agent advertises and reads multipart. A GET or HEAD has no body, so its payment always goes in the header.
+
+**What the signature covers.** A request's signature covers its content type. For a multipart body there are two ways to sign it: the media type alone (`multipart/form-data`), or the whole value, boundary included, which is how the reference signs it (ts-stack's `AuthFetch` and auth middleware, bsv-rs 0.9's `AuthFetch`). The bytes on the wire are the same either way; only what the signature covers differs. Every other content type is signed as its media type, always.
+
+**The switch, `X402_SIGN_MULTIPART_BOUNDARY`, has three states:**
+
+| State | Set it with | What the helper signs |
+|:--|:--|:--|
+| off (the default) | unset, or `X402_SIGN_MULTIPART_BOUNDARY=off` (also `0`) | The media type alone, the form x402agency.com doors read today. |
+| on | `X402_SIGN_MULTIPART_BOUNDARY=on` (also `1`, as in 1.1.5) | The whole content type, boundary included, the form the reference's middleware reads. |
+| auto | `X402_SIGN_MULTIPART_BOUNDARY=auto` | The media type alone first. If the door answers that multipart request with an unsigned 401 (it did not accept the request's signature, even after a fresh sign-in), the helper presents the SAME payment once more, signed whole, and then stops. |
+
+Under `auto` the second try carries the same payment, the same body bytes and the same derivation prefix and suffix, with a new signature; the wallet is never asked for a second payment. A signed 401, and any 401 to a payment sent in the header, does not trigger it. Under `off` and `on` there is no second try: any 401 to a multipart payment ends with a line naming the switch and the command that presents the same payment in the other form, `retry-payment --sign-multipart on` (or `off`, or `auto`) on its record, inside the quote window.
+
+**`retry-payment` and the form.** The form is read at retry time, in this order: `--sign-multipart off|on|auto` (or, from Python, `retry_payment(..., signing=...)`); then `--sign-multipart-whole` (from Python, `sign_whole=True` for `on` or `sign_whole=False` for `off`, each of which wins over the switch); then the `X402_SIGN_MULTIPART_BOUNDARY` switch; then `off`. Under `auto` a multipart record starts in the form other than the one it was last presented in. The record keeps only that last form and whether the automatic fallback has been used, so after presentations by hand in one form and then the other, `auto` starts in the form tried first, which the door may already have refused. An unsigned 401 to that start gets the SAME payment once more in the last form tried, unless the door's last answer to the record was itself an unsigned 401. Once the record shows the automatic fallback has tried both forms (under `auto` in `pay`, or an earlier `retry-payment` under `auto`), `auto` refuses it with nothing presented and a line naming `--sign-multipart off|on`, which still present it in the form you name.
+
+**The record says how it paid.** Every record, open or closed, and the `payment` member of the `pay` command's output, carry: `transport` (`header` or `multipart`), `payment_json_bytes`, `transaction_bytes`, `request_body_bytes` (your request's own body, without the payment), `multipart_body_bytes` (the whole multipart body sent, payment and your body together; `null` for a header payment), `signing_form` (`media-type` or `whole`, for a multipart payment; `null` for a header payment) and `signing_fallback_used`.
+
+No default changed in 1.1.6. On the wire, a payment sent in the header is exactly as in 1.1.5. A payment sent in a multipart body differs from 1.1.5 in two ways: the boundary is now 46 characters (`----BsvPayment` and 32 hex) where it was 30 (16 hex), and a request sent with an empty-string body now carries an empty `body` part where 1.1.5 sent none. A future release will sign whole by default once the public x402agency.com agents read both forms.
+
+## Wallet selection and sessions
+
+Every wallet call goes to `X402_WALLET_URL` (default `http://localhost:3321`). Set it to use a second wallet daemon, e.g. `X402_WALLET_URL=http://localhost:3322`.
+
+BRC-31 sessions are cached in `~/.local/share/brc31-sessions/` as `SHA256(server_url + "\n" + client_identity_key)[:16].json`, and each file records the identity that opened it. A session is only reused by the wallet that opened it: when the wallet reports a different identity key, the helper handshakes afresh. Session files from versions before 1.1.1 (keyed by server URL only) are deleted on first use.
+
+Authenticated responses include a verdict column beside the HTTP status: `signed`, `UNSIGNED`, or `BAD SIGNATURE`. Both `auth` and `pay` verify BRC-104 response signatures with the session's server identity, request ID, status, signed headers, and raw body, including 400/402/500 refusals. Missing or invalid signatures print a warning and make the command exit nonzero. An unverified 402 never triggers payment.
+
+Both session entries report a clear error when no URL is supplied. To preview all cached session filenames without deleting anything or prompting:
+
+```sh
+python3 skills/x402/scripts/brc31_helpers.py session --clear-all --dry-run
+```
+
+Then `session --clear-all` lists the filenames and deletes all wallets' sessions without confirmation. The registry cache is preserved. These flags also work with `skills/x402/cli.py`.
+
+## Development
+
+Run checks with `python3 -m pytest -q`. `tests/test_one_payment.py` is the permanent count: for every answer in the table above, in header and multipart mode, exactly one `createAction` per request. `scripts/reference-check/` runs the helper against the reference's own auth and payment middleware (`@bsv/auth-express-middleware` 2.4.0, `@bsv/payment-express-middleware` 2.2.0, `@bsv/sdk` 4.2.0, the versions at ts-stack `57c5f130`): a sign-in, a 402, a paid 200, a lost answer re-presented and answered 409, and a payment over the multipart threshold under each state of the signing switch, plus the reference's own multipart body compared byte for byte with the helper's. CI runs it as the `reference` job; locally, `scripts/reference-check/run.sh`. Regenerate the Available Services table from the live registry with `python3 scripts/gen_services.py`; do not edit the generated table by hand.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md). Update; a copy older than 1.1.3 (1.1.2 included) should be updated before it is used for a payment.
+
+- **1.1.6** - The multipart signing switch has three states, `off` (still the default), `on` and `auto` (one second try in the other form after an unsigned 401, never a second payment); `retry-payment --sign-multipart off|on|auto`; every record and `pay`'s output say how the payment travelled; the multipart boundary and parts as the reference builds them.
+
+- **1.1.5** - One payment per request, recorded before the wallet is called; a lost wallet answer is asked of the wallet (matched by the payee script) and never paid again; a 409 keeps the record; signed `ERR_HEADER_SERVICE_UNAVAILABLE` re-presents the same payment; a 200 closes the record for 30 days; paid sends wait 900 s; `auth` imports served refunds; the reference's multipart signing form behind `X402_SIGN_MULTIPART_BOUNDARY` (off).
+
+- **1.1.4** - Honour Retry-After on signed 503 payment-unavailable or retryable responses, reusing the identical payment and retaining expired recovery records. Both signed 202 and retryable 503 waits are capped at the remaining quote window and retain an expired-unclaimed record at expiry. Signed retryable 503s have a separate six-attempt bound, independent of the ordinary retry budget; exhaustion keeps the record for `retry-payment`.
+
+- **1.1.3** - Retry identical payments after lost responses without paying twice. Save pending requests by txid and provide a `retry-payment` recovery command. Stop on signed replay or expired-quote codes; retain expired payments as `expired-unclaimed` with recovery instructions, time and server details, and remove records only for signed HTTP 200, claimed replay, or imported refunds. Report unsigned or signed paid 402 refusals with the txid. Bound send starts by the quote window while retaining the 300-second response timeout and one session refresh. Preserve delivered responses and refund bytes on import failure, with an `import-refund` command. Normalize the body once before quoting, tolerate stale server clocks beyond 60 seconds, suppress expired retry commands, and print payment JSON if the initial recovery-file write fails.
+
+- **1.1.2** - Document the MetaNet Client and headless wallet paths, including gaps in the wallet README. Generate all service rows, exact registry tier ranges, and sync/async delivery from the public registry.
+
+- **1.1.1** - Sessions keyed by (server URL, client identity key); a session opened by one wallet is never reused by another (a wallet switch on the same server previously made the server derive the BRC-29 payee key from the wrong identity). Wallet URL configurable via `X402_WALLET_URL`. `createAction` accepts `tx` returned as an index-keyed object. Added `tests/` (`python3 -m pytest -q`).
+
+## Agent Directory
+
+The skill resolves short names (like `banana` or `bsv-storage`) to full URLs via the [x402agency.com](https://x402agency.com) registry. Any BRC-31/BRC-29 service can be listed, including third-party services that don't serve their own discovery manifest.
+
+The registry is cached locally for 5 minutes. Full URLs (`https://...`) bypass the registry entirely.
+
+## Protocol
+
+- **[BRC-31](https://brc.dev/31)**: Mutual HTTP authentication with identity keys and signed requests
+- **[BRC-29](https://brc.dev/29)**: HTTP micropayments via 402 Payment Required flow
+- **[BRC-100](https://brc.dev/100)**: MetaNet Client wallet interface (key derivation, signing, transaction creation)
+
+## License
+
+MIT

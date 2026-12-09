@@ -4,14 +4,40 @@ Provides a Python interface to the MetaNet Client wallet application
 running locally on macOS. MetaNet Client implements the BRC-100 wallet
 interface and exposes it via HTTP at localhost:3321.
 
+The wallet URL is configurable with the ``X402_WALLET_URL`` environment
+variable (default ``http://localhost:3321``), so the same helper can drive a
+second wallet daemon (e.g. ``http://localhost:3322``). Every wallet call
+(identity, signatures, createAction, internalizeAction) goes through
+:func:`wallet_url`.
+
 All methods make synchronous HTTP calls using the requests library.
 """
 
 import requests
 import json
+import os
 
 
-METANET_URL = "http://localhost:3321"
+DEFAULT_WALLET_URL = "http://localhost:3321"
+
+# Per-process cache of the wallet identity key, keyed by wallet URL.
+# One getPublicKey call per command is enough; switching X402_WALLET_URL
+# mid-process looks up the new wallet's key instead of reusing the old one.
+_identity_cache: dict[str, str] = {}
+
+
+def wallet_url() -> str:
+    """Return the wallet base URL, read from the environment on each call.
+
+    ``X402_WALLET_URL`` wins; ``METANET_URL`` is honoured for compatibility
+    with older local patches; otherwise ``http://localhost:3321``.
+    """
+    url = (
+        os.environ.get("X402_WALLET_URL")
+        or os.environ.get("METANET_URL")
+        or DEFAULT_WALLET_URL
+    )
+    return url.rstrip("/")
 
 COMMON_HEADERS = {
     "Origin": "http://localhost",
@@ -20,17 +46,30 @@ COMMON_HEADERS = {
 
 
 class MetaNetClientError(Exception):
-    """Raised when MetaNet Client returns an error or is unreachable."""
-    pass
+    """Raised when MetaNet Client returns an error or is unreachable.
+
+    ``answered`` is True only when the wallet sent back an answer (an HTTP
+    error status or an error body): it refused, so nothing was done.  When
+    it is False the answer was lost (no connection, a timeout, a dropped
+    connection, an unreadable body) and the wallet may have acted.
+    """
+
+    def __init__(self, message: str, answered: bool = False):
+        super().__init__(message)
+        self.answered = answered
 
 
-def _call(method_name: str, params: dict) -> dict:
+def _call(method_name: str, params: dict, timeout: int = 30) -> dict:
     """Make a POST request to MetaNet Client.
 
     Args:
         method_name: API method (e.g. "getPublicKey", "createSignature").
-            This becomes the URL path: POST http://localhost:3321/{method_name}
+            This becomes the URL path: POST {wallet_url()}/{method_name}
         params: JSON body params to send.
+        timeout: Seconds to wait. Defaults to 30, but transaction-building
+            calls (createAction, internalizeAction) use a longer timeout
+            because the wallet may block on a user-approval dialog or be
+            busy internalizing a prior transaction.
 
     Returns:
         Parsed JSON response dict.
@@ -39,18 +78,19 @@ def _call(method_name: str, params: dict) -> dict:
         MetaNetClientError: if the request fails, times out, or the
             wallet returns an error response.
     """
-    url = f"{METANET_URL}/{method_name}"
+    base = wallet_url()
+    url = f"{base}/{method_name}"
     try:
         resp = requests.post(
             url,
             headers=COMMON_HEADERS,
             json=params,
-            timeout=30,
+            timeout=timeout,
         )
     except requests.ConnectionError as e:
         raise MetaNetClientError(
-            f"Cannot connect to MetaNet Client at {METANET_URL}. "
-            "Is the application running?"
+            f"Cannot connect to MetaNet Client at {base} (or the connection "
+            "dropped). Is the application running?"
         ) from e
     except requests.Timeout as e:
         raise MetaNetClientError(
@@ -76,13 +116,15 @@ def _call(method_name: str, params: dict) -> dict:
         error_msg = data.get("message") or data.get("error") or resp.text[:200]
         raise MetaNetClientError(
             f"MetaNet Client /{method_name} returned HTTP {resp.status_code}: "
-            f"{error_msg}"
+            f"{error_msg}",
+            answered=True,
         )
 
     # Some wallet errors come back as 200 with an error field
     if isinstance(data, dict) and data.get("error"):
         raise MetaNetClientError(
-            f"MetaNet Client /{method_name} error: {data['error']}"
+            f"MetaNet Client /{method_name} error: {data['error']}",
+            answered=True,
         )
 
     return data
@@ -91,18 +133,29 @@ def _call(method_name: str, params: dict) -> dict:
 def get_identity_key() -> str:
     """Get the wallet's identity public key (66-char hex compressed).
 
-    Calls POST /getPublicKey with {"identityKey": true}.
+    Calls POST /getPublicKey with {"identityKey": true}. The result is
+    cached per process and per wallet URL.
 
     Returns:
         Hex public key string, e.g. "03abc..."
     """
+    base = wallet_url()
+    cached = _identity_cache.get(base)
+    if cached:
+        return cached
     result = _call("getPublicKey", {"identityKey": True})
     pubkey = result.get("publicKey")
     if not pubkey or not isinstance(pubkey, str):
         raise MetaNetClientError(
             f"Unexpected getPublicKey response (missing 'publicKey'): {result}"
         )
+    _identity_cache[base] = pubkey
     return pubkey
+
+
+def reset_identity_cache() -> None:
+    """Forget cached identity keys (used by tests)."""
+    _identity_cache.clear()
 
 
 def get_public_key(
@@ -191,6 +244,7 @@ def create_action(
     description: str,
     accept_delayed_broadcast: bool = False,
     randomize_outputs: bool = True,
+    labels: list[str] | None = None,
 ) -> dict:
     """Create a transaction via MetaNet Client.
 
@@ -218,24 +272,39 @@ def create_action(
         it to bytes. For BRC-29 payments, the caller should base64-encode the
         tx bytes for the x-bsv-payment header.
     """
-    result = _call("createAction", {
+    params = {
         "description": description,
         "outputs": outputs,
         "options": {
             "acceptDelayedBroadcast": accept_delayed_broadcast,
             "randomizeOutputs": randomize_outputs,
         },
-    })
+    }
+    if labels:
+        params["labels"] = labels
+    result = _call("createAction", params, timeout=120)
 
     if "txid" not in result:
         raise MetaNetClientError(
             f"Unexpected createAction response (missing 'txid'): {result}"
         )
 
-    # Convert tx from JSON number array to bytes
+    # Convert tx from JSON number array to bytes. Some wallet builds
+    # serialize the byte array as an object with numeric string keys
+    # ({"0": 1, "1": 1, ...}) — accept both forms.
     tx_array = result.get("tx")
     if isinstance(tx_array, list):
         result["tx"] = bytes(tx_array)
+    elif isinstance(tx_array, dict):
+        try:
+            result["tx"] = bytes(
+                tx_array[str(i)] for i in range(len(tx_array))
+            )
+        except (KeyError, ValueError, TypeError) as exc:
+            raise MetaNetClientError(
+                f"Unexpected createAction response ('tx' object not "
+                f"convertible to bytes): {exc}"
+            )
     elif tx_array is not None:
         raise MetaNetClientError(
             f"Unexpected createAction response ('tx' is not an array): "
@@ -243,6 +312,77 @@ def create_action(
         )
 
     return result
+
+
+LIST_PAGE = 50
+SCAN_CAP = 5000
+
+
+def scan_actions_paying(locking_script: str, window: int = 50,
+                        since_total: int | None = None) -> tuple[list[dict], int, int]:
+    """Ask the wallet which of its newest actions pay ``locking_script``. Read-only.
+
+    BRC-100 ``listActions`` with no label filter (a label filter asks the
+    user's permission in MetaNet Client, once per label), with the outputs'
+    locking scripts.  BRC-100 promises no order, so the newest ``depth``
+    actions are read from BOTH ends of the list (oldest-first and
+    newest-first wallets alike).  ``depth`` is ``window``; when
+    ``since_total`` is the wallet's action count at an earlier lookup, it is
+    every action since then plus ``window``, so a later lookup reaches back to
+    the record's time however busy the wallet has been (capped at
+    ``SCAN_CAP`` per end).  A BRC-29 payee script is unique to its derivation
+    prefix and suffix, so a match is that payment.
+
+    Returns ``(matching actions, the wallet's action count, depth read)``.
+    """
+    head = _call("listActions", {"labels": [], "limit": 1})
+    total = head.get("totalActions")
+    if not isinstance(total, int) or total < 0:
+        raise MetaNetClientError(
+            f"Unexpected listActions response (missing 'totalActions'): {head}",
+            answered=True,
+        )
+    depth = window
+    if isinstance(since_total, int):
+        depth = max(window, total - since_total + window)
+    depth = min(depth, SCAN_CAP, total)
+    # (start, end) pages: the tail read downward from the end, then the head
+    # read upward from the start, never a page twice.
+    pages = []
+    end = total
+    while end > total - depth:
+        pages.append((max(total - depth, end - LIST_PAGE), end))
+        end -= LIST_PAGE
+    begin = 0
+    while begin < min(depth, total - depth):
+        pages.append((begin, min(begin + LIST_PAGE, depth, total - depth)))
+        begin += LIST_PAGE
+    want = locking_script.lower()
+    for start, stop in pages:
+        result = _call("listActions", {
+            "labels": [],
+            "offset": start,
+            "limit": stop - start,
+            "includeOutputs": True,
+            "includeOutputLockingScripts": True,
+        })
+        actions = result.get("actions")
+        if not isinstance(actions, list):
+            raise MetaNetClientError(
+                f"Unexpected listActions response (missing 'actions'): {result}",
+                answered=True,
+            )
+        found = [a for a in actions if isinstance(a, dict) and any(
+            str(o.get("lockingScript", "")).lower() == want
+            for o in a.get("outputs") or [] if isinstance(o, dict))]
+        if found:
+            return found, total, depth
+    return [], total, depth
+
+
+def find_actions_paying(locking_script: str, window: int = 50) -> list[dict]:
+    """The matching actions among the wallet's newest ``window`` (both ends)."""
+    return scan_actions_paying(locking_script, window)[0]
 
 
 def internalize_action(
@@ -280,5 +420,5 @@ def internalize_action(
         "tx": list(tx_bytes),       # JSON number array, same as createAction
         "outputs": outputs,
         "description": description,
-    })
+    }, timeout=120)
     return result

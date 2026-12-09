@@ -22,7 +22,10 @@ Header filtering rules (from TS SDK and Rust middleware):
     - Sort alphabetically by lowercase key.
 """
 
+
 from __future__ import annotations
+
+import os
 
 # ---------------------------------------------------------------------------
 # Constants — BRC-104 auth header names
@@ -46,7 +49,72 @@ AUTH_VERSION_VALUE = "0.1"
 # ---------------------------------------------------------------------------
 
 
-def filter_signable_headers(headers: dict[str, str]) -> list[tuple[str, str]]:
+# The one switch for the multipart signing form: its THREE STATES, named here
+# and nowhere else (README.md, "Large payments", names the same three).
+#
+# A request's content type is part of what its signature covers.  For a
+# multipart/form-data content type there are two forms:
+#   media-type  the media type only, "multipart/form-data", parameters
+#               stripped (the form x402agency.com doors read today);
+#   whole       the content type whole, boundary included (the reference's
+#               form, as ts-stack's AuthFetch and bsv-rs 0.9's AuthFetch sign).
+# Every other content type is signed as its media type in every state.
+#
+# The switch, X402_SIGN_MULTIPART_BOUNDARY (or retry-payment's
+# --sign-multipart FORM):
+#   off   sign the media type only.  The DEFAULT (unset, "0", "off", or any
+#         other value), as in 1.1.5.
+#   on    sign whole ("1", "true", "yes", "on"; --sign-multipart-whole), as
+#         in 1.1.5.
+#   auto  sign the media type only; if a multipart paid request is answered
+#         by an UNSIGNED 401, present the same payment once more signed whole,
+#         then stop.  Never a second payment.
+SIGN_MULTIPART_BOUNDARY_ENV = "X402_SIGN_MULTIPART_BOUNDARY"
+SIGNING_OFF, SIGNING_ON, SIGNING_AUTO = "off", "on", "auto"
+SIGNING_STATES = (SIGNING_OFF, SIGNING_ON, SIGNING_AUTO)
+# The two forms, as a record names them.
+FORM_MEDIA_TYPE, FORM_WHOLE = "media-type", "whole"
+_ON_WORDS = ("1", "true", "yes", "on", FORM_WHOLE)
+_OFF_WORDS = ("0", "false", "no", "off", FORM_MEDIA_TYPE)
+
+
+def parse_signing_state(value: str | None, default: str = SIGNING_OFF) -> str:
+    """One of SIGNING_STATES for a switch value.  Unknown words mean ``default``."""
+    word = (value or "").strip().lower()
+    if word in _ON_WORDS:
+        return SIGNING_ON
+    if word == SIGNING_AUTO:
+        return SIGNING_AUTO
+    if word in _OFF_WORDS:
+        return SIGNING_OFF
+    return default
+
+
+def multipart_signing_state() -> str:
+    """The switch's state now: off (the default), on or auto."""
+    return parse_signing_state(os.environ.get(SIGN_MULTIPART_BOUNDARY_ENV))
+
+
+def sign_whole_multipart_content_type() -> bool:
+    """Whether the first multipart send is signed whole (the switch is on)."""
+    return multipart_signing_state() == SIGNING_ON
+
+
+def signing_form(whole: bool) -> str:
+    """The record's name for a form: 'whole' or 'media-type'."""
+    return FORM_WHOLE if whole else FORM_MEDIA_TYPE
+
+
+def signed_content_type(value: str, whole_multipart: bool = False) -> str:
+    """The content-type value a request signature covers."""
+    media_type = value.split(";")[0].strip()
+    if whole_multipart and media_type.lower() == "multipart/form-data":
+        return value
+    return media_type
+
+
+def filter_signable_headers(headers: dict[str, str],
+                            whole_multipart: bool = False) -> list[tuple[str, str]]:
     """Filter and sort headers for BRC-31 signature.
 
     Rules (matching SimplifiedFetchTransport and Rust extract_signable_headers):
@@ -81,10 +149,10 @@ def filter_signable_headers(headers: dict[str, str]) -> list[tuple[str, str]]:
             result.append((lower, value))
             continue
 
-        # Include content-type but strip parameters (e.g. "; charset=utf-8").
+        # Include content-type but strip parameters (e.g. "; charset=utf-8"),
+        # except a multipart boundary under the reference's form (above).
         if lower == "content-type":
-            media_type = value.split(";")[0].strip()
-            result.append((lower, media_type))
+            result.append((lower, signed_content_type(value, whole_multipart)))
             continue
 
         # All other headers are silently excluded.

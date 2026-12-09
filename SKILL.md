@@ -1,155 +1,169 @@
 ---
 name: x402
 description: >
-  When to use: the user wants to make BSV-authenticated or paid API requests.
-  This includes BRC-31 mutual authentication, BRC-29 micropayments, 402 Payment
-  Required flows, or interacting with any BSV AI agent (image generation, video,
-  transcription, Twitter search, file hosting). Also use when the user mentions
-  x402, micropayments, or wants to discover/list available BSV agents.
-  When NOT to use: the user is building a BSV server/agent, writing Rust/TS code
-  for a Cloudflare Worker, or doing anything that does not involve making HTTP
-  requests as a client to a BRC-31/BRC-29 service.
+  When to use: the user wants to make BSV-authenticated or paid API requests:
+  BRC-31 mutual authentication, BRC-29 micropayments, 402 Payment Required
+  flows, or any agent in the x402agency.com directory (image and video
+  generation, transcription, X/Twitter research, chat models, web reading, file
+  hosting). Also when the user mentions x402, micropayments, a saved payment
+  record, retry-payment, or wants to list or discover BSV agents. Requires a
+  BRC-100 wallet (MetaNet Client at localhost:3321, or X402_WALLET_URL).
+  When NOT to use: building a BSV server or agent, writing Worker code, or any
+  HTTP call that is not a client request to a BRC-31/BRC-29 service.
 ---
 
-## x402 — BSV Micropayment Client
+## x402: BSV micropayment client for Codex
 
-Make authenticated and paid API requests to BSV AI services. Discover agents,
-authenticate with BRC-31, pay with BRC-29 micropayments — all from natural language.
+Version 1.1.6. The commands below run the x402 helper's own code, carried
+unchanged from the helper 1.1.6 (commit `134e1f72ba40`). This release pays once
+per request.
 
-### Prerequisites
-
-- **MetaNet Client** running at `localhost:3321` (download from [getmetanet.com](https://getmetanet.com))
-- **Python 3** with `requests` installed (`pip3 install requests`)
-
-### Available Services
-
-| Agent | What it does | Cost |
-|:------|:-------------|:-----|
-| **banana** | AI image generation (Google Nano Banana Pro) | ~$0.19/image |
-| **veo** | AI video generation with audio (Google Veo 3.1 Fast) | ~$0.75-$1.50/clip |
-| **whisper** | Speech-to-text transcription (Whisper Large v3 Turbo) | ~$0.0006/min |
-| **x-research** | Twitter/X search, profiles, threads, trending | ~$0.005-$0.06/req |
-| **1sat** | 1Sat Ordinals inscriptions (any file type) | 200–256,000 sats |
-| **nanostore** | File hosting with UHRP content addressing | ~$0.0004/MB/yr |
-
----
-
-## Instructions
-
-Resolve the helper script path first:
+### Resolve the helper first
 
 ```bash
-HELPER="$HOME/.agents/skills/x402/scripts/brc31_helpers.py"
-if [ ! -f "$HELPER" ] && [ -n "${CODEX_HOME:-}" ]; then
-  HELPER="$CODEX_HOME/skills/x402/scripts/brc31_helpers.py"
+X402_DIR="$HOME/.agents/skills/x402"
+if [ ! -f "$X402_DIR/scripts/brc31_helpers.py" ] && [ -n "${CODEX_HOME:-}" ]; then
+  X402_DIR="$CODEX_HOME/skills/x402"
 fi
+HELPER="$X402_DIR/scripts/brc31_helpers.py"
+PY="$X402_DIR/.venv/bin/python"; [ -x "$PY" ] || PY=python3
 ```
 
-If `HELPER` still does not exist, ask the user where `x402` is installed and use that path.
+If `HELPER` does not exist, ask the user where the skill is installed. If
+`"$PY" -c "import requests"` fails, give the user the install step from the
+README (a virtual environment inside the skill folder); do not run
+`pip install` into the system Python.
 
-### Step 1: Determine what the user wants
+### Sandbox
 
-Parse the user's request into one of these actions:
+Every command talks to the wallet on localhost and to the agents over HTTPS, and
+writes the helper's state under the user's home: payment records in
+`~/.x402/pending/` and `~/.x402/closed/`, sessions and the registry cache in
+`~/.local/share/brc31-sessions/`. Run them with network access and write access
+to those folders (ask the user to approve the command outside the sandbox if
+it is refused). If a payment record cannot be written, the helper makes no
+payment.
 
-- **List agents** — user wants to see what's available
-- **Discover agent** — user wants details/pricing for a specific agent
-- **Auth request** — user wants to call an endpoint that requires authentication but no payment
-- **Paid request** — user wants to generate an image, video, transcribe audio, search Twitter, upload a file, etc.
+### Wallet
 
-If the request is ambiguous, ask the user to clarify which agent or action they want.
+Every wallet call goes to `X402_WALLET_URL` (default `http://localhost:3321`,
+MetaNet Client). For a headless wallet, prefix the command:
+`X402_WALLET_URL=http://127.0.0.1:<port> "$PY" "$HELPER" pay ...`. Sessions are
+cached per (server, wallet identity), so a switch of wallet gets a fresh
+handshake. Check MetaNet Client with
+`curl -s -H "Origin: http://localhost" http://localhost:3321/isAuthenticated`.
 
-### Step 2: Run the appropriate command
+### Commands
 
-#### List all agents
+All commands print JSON to stdout.
+
+| Command | Purpose |
+|:--------|:--------|
+| `"$PY" "$HELPER" list` | List the agents in the x402agency.com registry |
+| `"$PY" "$HELPER" discover <name_or_url>` | Endpoints, pricing, input schemas of one agent |
+| `"$PY" "$HELPER" auth <METHOD> <name_or_url> [body]` | Authenticated request, no payment |
+| `"$PY" "$HELPER" pay <METHOD> <name_or_url> [body]` | Authenticated and paid request (handles the 402) |
+| `"$PY" "$HELPER" retry-payment <record> [--sign-multipart off\|on\|auto]` | Present a recorded payment again, never a new one |
+| `"$PY" "$HELPER" import-refund <record>` | Import a saved refund the wallet did not take |
+| `"$PY" "$HELPER" upload <file> [name_or_url] [retention_min] [--public-base URL]` | Pay for and upload a file (UHRP), return its public URL |
+| `"$PY" "$HELPER" identity` | The wallet's identity key |
+| `"$PY" "$HELPER" execute-action '<action-json>'` | Broadcast a pending action template, after the user confirms |
+| `"$PY" "$HELPER" session <base_url>` | Show the current wallet's cached session |
+
+The handshake is automatic: never call it before `auth` or `pay`. Agent names
+(`reader`, `bsv-storage`, ...) resolve through the registry, cached for five
+minutes; full `https://` URLs work and bypass it.
+
+### Decision tree
+
+1. **List.** Run `list` whenever the request could match a registered agent.
+   Match the user's intent against names, taglines and capabilities; do not
+   assume which agent.
+2. **Discover.** Run `discover <agent>` for its endpoints, pricing and schemas.
+3. **Route.**
+   - endpoint with `auth: true` and no payment: `auth`
+   - endpoint with a satoshi price: `pay` (the user's request is the consent;
+     typical costs are a few cents)
+   - `auth: false`: plain `curl`, no skill needed
+4. **Call.** A JSON body is the fourth argument:
+   `"$PY" "$HELPER" pay POST <agent>/<endpoint> '{"key":"value"}'`
+5. **Present.** The output is `{status, verdict, headers, body}`; `body` is a
+   string that may hold JSON: parse it. Show image or video URLs, format text
+   results, and mention any `refund` block.
+6. **Action.** If `pay` returns `pending_action` (the 1Sat agent), show its
+   costs and ask the user before `execute-action`. Never broadcast on your own.
+7. **Async jobs.** Poll `GET <agent>/status/<id>` with `auth` (or `pay`), never
+   with plain `curl`: both import a deferred refund a door serves once.
+
+### One payment per request
+
+- Before the wallet's `createAction` is called, the helper writes the request's
+  record to `~/.x402/pending/`; the wallet is asked to pay at most once per
+  request. When the answer comes back, the transaction joins the record
+  (`<txid>.json`). A served payment's record moves to `~/.x402/closed/`.
+- If the output names a record and a `retry-payment` command, **never run `pay`
+  again for that request.** Run the printed `retry-payment` command (same
+  wallet): it presents the SAME payment while the quote's five-minute window is
+  open, and refuses after it.
+- "Not found YET" means the wallet may still be completing the payment (an
+  approval prompt on screen): tell the user to approve or reject it in the
+  wallet, then run the printed `retry-payment`. "It made no payment" appears only
+  when the wallet answered with a refusal.
+- A 409 after a lost answer means the door took the payment: report the record
+  to the user. An `ERR_QUOTE_EXPIRED` to a payment presented before means the
+  door may already have taken it: never pay again; report the record and any
+  status or owed route the helper names.
+- 408, 429, `retryable: true` and a retryable 503 (`ERR_PAYMENT_UNAVAILABLE`,
+  `ERR_HEADER_SERVICE_UNAVAILABLE`) are handled by the helper: it presents the
+  same payment again after `Retry-After`. A 202 is polled while the window is
+  open. Any other 4xx or a redirect stops with the record kept and the door's
+  code named.
+- `pay` lists, before it pays, any record `retry-payment` can still act on.
+- A refund the wallet did not accept is saved with an `import-refund` command,
+  and the command exits non-zero: run that command.
+- A refund owed but not paid inline is named with its `/owed/<claim_id>` route:
+  fetch it with `auth GET <agent>/owed/<claim_id>`.
+
+### Large payments
+
+Above 8,192 bytes of payment JSON the payment travels in a multipart body
+(every x402agency.com agent advertises it). `X402_SIGN_MULTIPART_BOUNDARY`
+(`off` default, `on`, `auto`) sets how the request signature covers the
+multipart content type. A 401 to a multipart payment names
+`retry-payment --sign-multipart off|on|auto <record>`: run that, never `pay`.
+
+### File uploads
+
+`"$PY" "$HELPER" upload ./report.pdf bsv-storage 525600` pays `bsv-storage`
+(`https://storage.x402agency.com`), uploads the bytes and returns `publicURL`
+on `https://files.x402agency.com`. `retention_min` defaults to one year.
+Pricing is $0.05 per GB-month with a 1,000-sat minimum.
+
+### Examples
+
 ```bash
-python3 "$HELPER" list
+"$PY" "$HELPER" list
+"$PY" "$HELPER" discover reader
+"$PY" "$HELPER" pay POST reader/read '{"url":"https://example.com"}'
+"$PY" "$HELPER" auth GET <agent>/status/<id>
 ```
 
-#### Discover an agent's capabilities and pricing
-```bash
-python3 "$HELPER" discover <agent-name>
-```
-Agent names: `banana`, `veo`, `whisper`, `x-research`, `kling`, `1sat`, `nanostore`.
+### Troubleshooting
 
-#### Get wallet identity
-```bash
-python3 "$HELPER" identity
-```
+| Symptom | Fix |
+|:--------|:----|
+| MetaNet Client not running | Start it, or install it from https://getmetanet.com |
+| `No module named 'requests'` | The skill's virtual environment is missing: give the user the install step from the README |
+| Sandbox refusal writing `~/.x402` or reaching localhost | Ask the user to approve the command outside the sandbox |
+| Payment error | Check the wallet for an approval prompt, or insufficient funds; follow the printed `retry-payment`, never `pay` again |
+| A 401 that persists | `"$PY" "$X402_DIR/cli.py" session --clear <server_url>`, then retry (the helper already clears a stale session once) |
+| Verbose output | `"$PY" "$X402_DIR/cli.py" -v auth POST "<url>"` |
 
-#### Authenticated request (no payment)
-```bash
-python3 "$HELPER" auth <METHOD> <agent/path> [body-json]
-```
+The helper's own notes on every module are in `lib/CLAUDE.md`; the answer table
+it keys on is in `upstream/README.md` ("What the helper does with each answer").
 
-#### Paid request (auth + automatic 402 payment)
-```bash
-python3 "$HELPER" pay <METHOD> <agent/path> [body-json]
-```
-This handles the full flow automatically:
-1. Sends initial request -> server returns 402 with price
-2. Creates payment transaction via MetaNet Client wallet
-3. Retries with payment header -> server accepts, returns result
-4. If response includes a refund, auto-processes it back to the wallet
-5. If response includes an `action` template (e.g. 1sat-agent), returns `pending_action` for explicit execution
+### Protocols
 
-#### Execute a pending wallet action (broadcast)
-```bash
-python3 "$HELPER" execute-action '<action-json>'
-```
-Use this after `pay` when the response includes `pending_action.action`.
-
-### Step 3: Construct the request
-
-When the user gives a natural-language request like "generate an image of a sunset":
-
-1. Run `list` to find the matching agent (banana for images, veo for video, etc.)
-2. Run `discover <agent>` to read the endpoint schemas and required fields
-3. Build the JSON body from the schema and user's request
-4. Run `pay POST <agent>/<endpoint> '<json-body>'`
-
-**Agent name resolution:** Short names like `banana` or `nanostore` resolve automatically
-via the x402agency.com registry. Full URLs (`https://...`) also work.
-
-**Examples:**
-```bash
-# Generate an image
-python3 "$HELPER" pay POST banana/generate '{"prompt":"a mountain sunset","aspect_ratio":"16:9"}'
-
-# Search Twitter
-python3 "$HELPER" pay POST x-research/search '{"query":"bitcoin scaling","max_results":20}'
-
-# Transcribe audio (base64-encoded)
-python3 "$HELPER" pay POST whisper/transcribe '{"audio":"<base64>","language":"en"}'
-
-# Free authenticated endpoint
-python3 "$HELPER" auth POST banana/free
-
-# Inscribe a 1Sat Ordinal (requires explicit action execution)
-PAY_JSON=$(python3 "$HELPER" pay POST 1sat/inscribe '{"data":"aGVsbG8=","contentType":"text/plain","publicKey":"02..."}')
-python3 "$HELPER" execute-action "$(echo "$PAY_JSON" | jq -c '.pending_action.action')"
-```
-
-### Step 4: Present the result
-
-- Parse the JSON response from the script
-- For images/video: extract the URL and show it to the user
-- For text results (transcription, search): format and display clearly
-- For errors: show the error message and suggest fixes
-- If a refund was processed, mention it to the user
-- If `pending_action` is present, execute it and return `txid` / `inscription_id`
-
-### Error handling
-
-- **MetaNet Client not running:** Tell the user to start MetaNet Client from `/Applications` or download from getmetanet.com
-- **402 Payment Required with no auto-payment:** The script handles this automatically; if it fails, show the payment details from the 402 headers
-- **Agent not found:** Run `list` to show available agents
-- **Auth failure (401/403):** Run `python3 "${HELPER%/scripts/brc31_helpers.py}/cli.py" session --clear-all` then retry
-- **requests not installed:** Run `pip3 install requests`
-
----
-
-## Protocol Summary
-
-- **[BRC-31](https://brc.dev/31):** Mutual HTTP authentication with identity keys and signed requests
-- **[BRC-29](https://brc.dev/29):** HTTP micropayments via 402 Payment Required flow
-- **[BRC-100](https://brc.dev/100):** MetaNet Client wallet interface (key derivation, signing, tx creation)
+[BRC-31](https://brc.dev/31) mutual authentication, [BRC-29](https://brc.dev/29)
+payments, [BRC-105](https://brc.dev/105) multipart transport,
+[BRC-100](https://brc.dev/100) wallet interface.

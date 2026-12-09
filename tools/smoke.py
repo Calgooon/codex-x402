@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Smoke the skill's commands, as Codex runs them, against a stub wallet and a local door.
+
+Uses the helper's own reference-check harness (carried in upstream/scripts/reference-check):
+a stub BRC-100 wallet (real keys, unbroadcast transactions, a createAction counter),
+the reference's auth and payment middleware as the door, and a proxy that can drop
+one paid answer. No real wallet, no network payment, no paid call anywhere. The
+records go to a scratch HOME.
+
+  sh tools/smoke.sh        (installs the pinned node packages into a scratch folder, then runs this)
+
+Steps, each a `python3 scripts/brc31_helpers.py ...` subprocess:
+  list / discover   the public x402agency.com registry and one agent's free manifest
+                    (skipped with --offline)
+  identity          the stub wallet's key
+  auth              an unpaid request: a signed 402, no createAction
+  pay               a paid request: a signed 200, exactly one createAction, record closed
+  refused           a paid request whose answer is lost, then refused by the door
+                    (409: it took the first send): one createAction, the record KEPT
+  retry-payment     a large payment refused (401) in the default multipart form, record
+                    kept; `retry-payment --sign-multipart on <record>` presents the SAME
+                    payment and is served: no second createAction
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HELPER = ROOT / "scripts" / "brc31_helpers.py"
+WORK = Path(sys.argv[1]).resolve()
+OFFLINE = "--offline" in sys.argv[2:]
+NODE = os.environ.get("NODE", "node")
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+WALLET, DOOR, PROXY, CONTROL = (free_port() for _ in range(4))
+home = Path(tempfile.mkdtemp(prefix="codex-x402-smoke-"))
+env = dict(os.environ, HOME=str(home), X402_WALLET_URL=f"http://127.0.0.1:{WALLET}",
+           PYTHONDONTWRITEBYTECODE="1")
+env.pop("X402_SIGN_MULTIPART_BOUNDARY", None)
+pending = home / ".x402" / "pending"
+failures = []
+
+procs = [subprocess.Popen([NODE, str(WORK / s), *map(str, a)], cwd=WORK,
+                          stdout=subprocess.DEVNULL, stderr=sys.stderr)
+         for s, a in (("wallet.mjs", [WALLET]), ("door.mjs", [DOOR]),
+                      ("proxy.mjs", [PROXY, f"http://127.0.0.1:{DOOR}", CONTROL]))]
+for port in (WALLET, DOOR, PROXY, CONTROL):
+    for _ in range(100):
+        try:
+            socket.create_connection(("127.0.0.1", port), 0.2).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+
+
+def wallet(path, body=None):
+    req = urllib.request.Request(f"http://127.0.0.1:{WALLET}/{path}", method="POST",
+                                 data=json.dumps(body).encode() if body is not None else b"")
+    return json.loads(urllib.request.urlopen(req).read() or b"{}")
+
+
+def creates():
+    return wallet("_count")["createAction"]
+
+
+def helper(*args):
+    p = subprocess.run([sys.executable, str(HELPER), *args], env=env, capture_output=True, text=True,
+                       timeout=600)
+    try:
+        out = json.loads(p.stdout) if p.stdout.strip() else None
+    except ValueError:
+        out = None
+    return p.returncode, out, p.stdout, p.stderr
+
+
+def records():
+    return sorted(pending.glob("*.json")) if pending.exists() else []
+
+
+def step(name, ok, **detail):
+    print(json.dumps({"step": name, "ok": bool(ok), **detail}))
+    if not ok:
+        failures.append(name)
+
+
+try:
+    door, proxy = f"http://127.0.0.1:{DOOR}", f"http://127.0.0.1:{PROXY}"
+    if not OFFLINE:
+        rc, out, _, err = helper("list")
+        names = [a.get("name") for a in out] if isinstance(out, list) else []
+        step("list", rc == 0 and len(names) > 0, agents=len(names))
+        rc, out, _, err = helper("discover", "reader")
+        step("discover", rc == 0 and isinstance(out, dict) and out.get("endpoints"),
+             agent=(out or {}).get("name"), endpoints=len((out or {}).get("endpoints") or []))
+
+    rc, out, stdout, _ = helper("identity")
+    key = (out or {}).get("identityKey") if isinstance(out, dict) else stdout.strip()
+    step("identity", rc == 0 and key and len(str(key)) >= 66, key=str(key)[:16])
+
+    before = creates()
+    rc, out, _, _ = helper("auth", "POST", f"{door}/paid", '{"q":1}')
+    step("auth (unpaid: a signed 402)", out and out["status"] == 402 and out["verdict"] == "signed"
+         and creates() == before, status=(out or {}).get("status"), createAction=creates() - before)
+
+    before = creates()
+    rc, out, _, err = helper("pay", "POST", f"{door}/paid", '{"q":2}')
+    pay = (out or {}).get("payment") or {}
+    closed = list((home / ".x402" / "closed").glob("*.json"))
+    step("pay (one createAction)", rc == 0 and out["status"] == 200 and creates() - before == 1
+         and not records() and len(closed) == 1,
+         status=(out or {}).get("status"), createAction=creates() - before, state=pay.get("state"),
+         closed=len(closed))
+
+    before = creates()
+    urllib.request.urlopen(f"http://127.0.0.1:{CONTROL}/_arm").read()
+    rc, out, stdout, err = helper("pay", "POST", f"{proxy}/paid", '{"q":3}')
+    kept = records()
+    states = [json.loads(p.read_text()).get("state") for p in kept]
+    step("refused payment keeps its record", rc != 0 and creates() - before == 1
+         and states == ["replayed-unconfirmed"],
+         createAction=creates() - before, states=states, exit=rc,
+         says=(err.strip().splitlines() or [""])[-1][:200])
+    for p in kept:  # set aside: the next step counts its own record
+        p.rename(p.with_suffix(".seen"))
+
+    wallet("_pad", {"bytes": 9000})
+    before = creates()
+    rc, out, stdout, err = helper("pay", "POST", f"{door}/paid", '{"q":4}')
+    kept = records()
+    record = json.loads(kept[0].read_text()) if len(kept) == 1 else {}
+    step("large payment refused in the default form, record kept",
+         rc != 0 and creates() - before == 1 and len(kept) == 1 and record.get("transport") == "multipart",
+         createAction=creates() - before, state=record.get("state"), exit=rc,
+         names_remedy="retry-payment" in (err + stdout))
+    if len(kept) == 1:
+        txid = record.get("txid")
+        rc, out, _, err = helper("retry-payment", "--sign-multipart", "on", str(kept[0]))
+        step("retry-payment presents the same payment", rc == 0 and (out or {}).get("status") == 200
+             and creates() - before == 1 and (out.get("payment") or {}).get("txid") == txid and not records(),
+             status=(out or {}).get("status"), createAction=creates() - before,
+             same_txid=(out or {}).get("payment", {}).get("txid") == txid,
+             err=err.strip()[-200:] if rc else "")
+finally:
+    for p in procs:
+        p.terminate()
+    for p in procs:
+        p.wait(5)
+
+print(json.dumps({"smoke": "green" if not failures else "red", "failed": failures, "home": str(home)}))
+sys.exit(1 if failures else 0)

@@ -10,7 +10,8 @@ It orchestrates the full BRC-31 general message flow:
     5. Sign the serialized payload via MetaNet Client wallet
     6. Attach BRC-104 auth headers alongside original headers
     7. Send the HTTP request via ``requests`` library
-    8. Return the raw Response (caller handles 200, 402, etc.)
+    8. Verify the response signature and attach a signature_verdict
+    9. Return the Response (caller handles 200, 402, etc.)
 
 Reference implementations:
     - TS SDK: ``AuthFetch.fetch()`` + ``AuthFetch.serializeRequest()``
@@ -20,15 +21,21 @@ Reference implementations:
 
 from __future__ import annotations
 
+import logging
+import base64
+import sys
+import time
 import requests as _requests
 from urllib.parse import urlparse
 
-from lib.serialize import serialize_request
+from lib.serialize import serialize_request, serialize_response
 from lib.headers import filter_signable_headers, build_auth_headers
-from lib.metanet import get_identity_key, create_signature
+from lib.metanet import get_identity_key, create_signature, _call
 from lib.nonce import generate_nonce, generate_request_id, nonce_to_base64
-from lib.session import Session
+from lib.session import Session, clear_session
 from lib.handshake import get_or_create_session
+
+log = logging.getLogger(__name__)
 
 
 # Protocol ID for BRC-31 general message signatures.
@@ -47,12 +54,59 @@ class AuthRequestError(Exception):
     pass
 
 
+class QuoteWindowClosed(AuthRequestError):
+    """A paid send was not sent: the quote window closed before it could start.
+
+    ``after_send`` is set when an earlier send of the same call (answered 401)
+    did reach the door before the fresh handshake.
+    """
+
+    after_send = False
+
+
+def verify_response(response, session: Session, request_id_bytes: bytes) -> str:
+    """Verify the response payload against the session identity and request ID."""
+    h = {k.lower(): v for k, v in response.headers.items()}
+    if not h.get("x-bsv-auth-signature"):
+        return "UNSIGNED"
+    try:
+        if base64.b64decode(h["x-bsv-auth-request-id"], validate=True) != request_id_bytes:
+            return "BAD SIGNATURE"
+        if h["x-bsv-auth-identity-key"] != session.server_identity_key:
+            return "BAD SIGNATURE"
+        if h["x-bsv-auth-your-nonce"] != session.client_nonce_b64:
+            return "BAD SIGNATURE"
+        nonce = h["x-bsv-auth-nonce"]
+        if len(base64.b64decode(nonce, validate=True)) != 32:
+            return "BAD SIGNATURE"
+        signable = [(k, v) for k, v in filter_signable_headers(response.headers)
+                    if k != "content-type"]
+        payload = serialize_response(request_id_bytes, response.status_code,
+                                     signable, response.content or None)
+        result = _call("verifySignature", {
+            "data": list(payload),
+            "signature": list(bytes.fromhex(h["x-bsv-auth-signature"])),
+            "protocolID": AUTH_PROTOCOL,
+            "keyID": f"{nonce} {session.client_nonce_b64}",
+            "counterparty": session.server_identity_key,
+        })
+        return "signed" if result.get("valid") is True else "BAD SIGNATURE"
+    except Exception:
+        # Never expose wallet error payloads, keys, or auth metadata here.
+        return "BAD SIGNATURE"
+
+
 def authenticated_request(
     method: str,
     url: str,
     headers: dict[str, str] | None = None,
     body: bytes | str | None = None,
     session: Session | None = None,
+    _allow_session_refresh: bool = True,
+    timeout: float = 300,
+    _deadline: float | None = None,
+    sign_whole_multipart_content_type: bool | None = None,
+    _paid: bool = False,
 ) -> _requests.Response:
     """Make an authenticated BRC-31 request.
 
@@ -101,6 +155,21 @@ def authenticated_request(
     # -----------------------------------------------------------------------
     # 2. Get or create session (handshake if needed)
     # -----------------------------------------------------------------------
+    try:
+        my_identity_key = get_identity_key()
+    except Exception as e:
+        raise AuthRequestError(f"Failed to get identity key: {e}") from e
+
+    # A session belongs to the wallet that opened it. Never sign over a
+    # session another identity opened: the server would bind the request
+    # (and any BRC-29 payment) to the wrong key.
+    if session is not None and session.client_identity_key != my_identity_key:
+        log.info(
+            "Supplied session for %s belongs to another identity; ignoring it.",
+            server_base,
+        )
+        session = None
+
     if session is None:
         try:
             session = get_or_create_session(server_base)
@@ -146,7 +215,11 @@ def authenticated_request(
     # -----------------------------------------------------------------------
     # 5. Filter and sort signable headers
     # -----------------------------------------------------------------------
-    signable_headers = filter_signable_headers(headers)
+    if sign_whole_multipart_content_type is None:
+        from lib.headers import sign_whole_multipart_content_type as _switch
+        sign_whole_multipart_content_type = _switch()
+    signable_headers = filter_signable_headers(
+        headers, whole_multipart=sign_whole_multipart_content_type)
 
     # -----------------------------------------------------------------------
     # 6. Serialize the request into BRC-31 binary format
@@ -185,11 +258,6 @@ def authenticated_request(
     # -----------------------------------------------------------------------
     # 8. Build BRC-104 auth headers
     # -----------------------------------------------------------------------
-    try:
-        my_identity_key = get_identity_key()
-    except Exception as e:
-        raise AuthRequestError(f"Failed to get identity key: {e}") from e
-
     auth_headers = build_auth_headers(
         identity_key=my_identity_key,
         message_type="general",
@@ -207,16 +275,64 @@ def authenticated_request(
     # -----------------------------------------------------------------------
     # 10. Send the HTTP request
     # -----------------------------------------------------------------------
+    if _deadline is not None:
+        remaining = _deadline - time.time()
+        if remaining <= 0:
+            raise QuoteWindowClosed("Payment quote window expired before send.")
+    # A paid send never follows a redirect: the payment would go to whatever
+    # host the Location names.  The caller sees the 3xx and stops.
+    extra = {"allow_redirects": False} if _paid else {}
     try:
         response = _requests.request(
             method=method.upper(),
             url=url,
             headers=merged_headers,
             data=body_bytes,
-            timeout=300,
+            timeout=timeout,
+            **extra,
         )
     except _requests.RequestException as e:
         raise AuthRequestError(f"HTTP request failed: {e}") from e
+
+    # -----------------------------------------------------------------------
+    # 11. One-shot session recovery on 401
+    #
+    # A 401 means the server rejected our BRC-31 auth — almost always because
+    # its side of the session expired or was evicted while ours was still
+    # cached locally. Clear the stale session, force a fresh handshake, and
+    # retry the *same* request exactly once. This re-signs and re-sends an
+    # identical request (same body, same x-bsv-payment header if present), so
+    # it never creates a new payment — it's safe to retry.
+    # -----------------------------------------------------------------------
+    response.signature_verdict = verify_response(response, session, request_id_bytes)
+    if response.signature_verdict != "signed":
+        print(f"Response: {response.status_code} {response.signature_verdict}", file=sys.stderr)
+
+    if response.status_code == 401 and _allow_session_refresh:
+        log.info(
+            "Got 401 from %s — clearing stale session and re-handshaking once.",
+            server_base,
+        )
+        try:
+            clear_session(server_base, client_identity_key=my_identity_key)
+        except Exception:
+            pass  # best-effort; a fresh handshake will overwrite it anyway
+        try:
+            return authenticated_request(
+                method,
+                url,
+                headers=headers,
+                body=body,
+                session=None,                 # force get_or_create_session -> handshake
+                timeout=timeout,
+                _deadline=_deadline,
+                _allow_session_refresh=False,  # only retry once; avoid loops
+                sign_whole_multipart_content_type=sign_whole_multipart_content_type,
+                _paid=_paid,
+            )
+        except QuoteWindowClosed as exc:
+            exc.after_send = True             # the send answered 401 did reach the door
+            raise
 
     return response
 
