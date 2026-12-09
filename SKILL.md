@@ -53,6 +53,15 @@ cached per (server, wallet identity), so a switch of wallet gets a fresh
 handshake. Check MetaNet Client with
 `curl -s -H "Origin: http://localhost" http://localhost:3321/isAuthenticated`.
 
+### Long calls: never let `pay` be cut off
+
+Codex stops a command after 10 seconds unless it is given a longer timeout, and a
+paid call can take minutes. **Run every `pay`, `retry-payment` and `upload` with
+`timeout_ms` of 1000000 (about 16 minutes).** If a `pay` was cut off, printed
+nothing, or answered 401: **never run `pay` again for that request.** Run
+`ls -t ~/.x402/pending/`, read the newest record, and run its `retry-payment`
+command; it presents the same payment and never makes a new one.
+
 ### Commands
 
 All commands print JSON to stdout.
@@ -153,10 +162,10 @@ Pricing is $0.05 per GB-month with a 1,000-sat minimum.
 | Symptom | Fix |
 |:--------|:----|
 | MetaNet Client not running | Start it, or install it from https://getmetanet.com |
-| `No module named 'requests'` | The skill's virtual environment is missing: give the user the install step from the README |
+| `No module named 'requests'`, or a Python error at import | The skill's environment is missing or too old: ask the user to run `"$X402_DIR/setup"` (it needs Python 3.10 or later and says how to get one) |
 | Sandbox refusal writing `~/.x402` or reaching localhost | Ask the user to approve the command outside the sandbox |
 | Payment error | Check the wallet for an approval prompt, or insufficient funds; follow the printed `retry-payment`, never `pay` again |
-| A 401 that persists | `"$PY" "$X402_DIR/cli.py" session --clear <server_url>`, then retry (the helper already clears a stale session once) |
+| A 401 that persists | `"$PY" "$X402_DIR/cli.py" session --clear <server_url>`, then rerun the `auth` call (the helper already clears a stale session once); if the output names a record, run its printed `retry-payment`, never `pay` |
 | Verbose output | `"$PY" "$X402_DIR/cli.py" -v auth POST "<url>"` |
 
 The helper's own notes on every module are in `lib/CLAUDE.md`; the answer table
