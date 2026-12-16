@@ -68,7 +68,8 @@ refusal), never pay again for that request on your own: treat the payment as
 made, because the wallet sends it before the door answers and the helper keeps a
 record of it.** `pay` itself now refuses to pay twice: run again for the same
 request it resumes, waits on, or stops at the earlier record, and says what to
-do next. Do what that sentence says, and report it and the record's path to the
+do next. Do what that next-step sentence says (not the closing `--pay-again`
+offer, which is the user's to choose), and report it and the record's path to the
 user. Before the wallet is asked, `pay` prints one line on stderr, `Paying <amount>
 to <host>: the record is <path>; if this command is stopped, finish it with:
 <command>`: if the call was cut off, run that `retry-payment` command (if nothing
@@ -83,9 +84,11 @@ cure for a failure.
 ### Commands
 
 Results are on stdout: the JSON (an error too, as `{"error", "message"}`), and
-nothing else. Everything the helper says (what the wallet and the service told
-it, what it did, what to do next) is on stderr, one message a line; a service's
-own words are always in quotes there. Read both.
+nothing else. What the helper says while it works (what the wallet and the
+service told it, what it did) is on stderr, one message a line; a service's own
+words are always in quotes there. When a command stops with an error, its
+sentence, what to do next included, is the JSON `message` on stdout, and may not
+also be on stderr. Read both.
 
 | Command | Purpose |
 |:--------|:--------|
@@ -200,7 +203,7 @@ Pricing is $0.05 per GB-month with a 1,000-sat minimum.
 | MetaNet Client not running | Start it, or install it from https://getmetanet.com |
 | `No module named 'requests'`, or a Python error at import | The skill's environment is missing or too old: ask the user to run `"$X402_DIR/setup"` (it needs Python 3.9 or later, which a Mac has, and says how to get one) |
 | Sandbox refusal writing `~/.x402` or reaching localhost | Ask the user to approve the command outside the sandbox |
-| Payment error | Check the wallet for an approval prompt, or insufficient funds; do what the helper's last sentence says (the printed `retry-payment`, or wait, or stop and report), never `--pay-again` on your own |
+| Payment error | Check the wallet for an approval prompt, or insufficient funds; do what the helper's next-step sentence says (the one that begins "Do not pay again", "Until ...", "while the quote is open", or names a `retry-payment` command: run it, or wait, or stop and report); the closing `--pay-again` offer is the user's to choose, never your cure for a failure |
 | A 401 that persists | `"$PY" "$X402_DIR/cli.py" session --clear <server_url>`, then rerun the `auth` call (the helper already clears a stale session once); if the output names a record, run its printed `retry-payment`, never `pay` |
 | Verbose output | `"$PY" "$X402_DIR/cli.py" -v auth POST "<url>"`: the body is on stdout; the status line (`Response: <status> ...`), the headers and the labels are on stderr |
 

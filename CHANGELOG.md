@@ -20,13 +20,16 @@ The Codex skill takes the x402 helper 1.1.8 (commit `8ba4419cf40e`), unchanged.
   next.** Every sentence about your money ends with the next step, which is what `pay`
   would do with that record now. An agent's own words are always quoted.
 - **Results on stdout, the helper's voice on stderr.** stdout holds only the JSON (or
-  the paid body as it came); everything the helper says is on stderr, one message a
-  line. `cli.py`'s status line, headers and labels moved from stdout to stderr.
+  the paid body as it came); what the helper says while it works is on stderr, one
+  message a line. When a command stops with an error, its sentence is the JSON
+  `message` on stdout, and may not also be on stderr. `cli.py`'s status line, headers and labels moved from stdout to stderr.
   `scripts/brc31_helpers.py` prints the same JSON as 1.1.7.
 - **`retryable: true` is read on a 503 only.** On any other status the answer is read
   as its status says.
-- **SKILL.md** tells Codex to follow the helper's last sentence after a failed paid call,
-  never to pay again on its own, and never to use `--pay-again` as a cure for a failure.
+- **SKILL.md** tells Codex to read both stdout and stderr, to follow the helper's
+  next-step sentence after a failed paid call, never to pay again on its own, and never
+  to take the closing `--pay-again` offer, which is the user's to choose, as a cure for
+  a failure.
 - **The offline smoke** runs `pay` again for a request whose payment is held and checks
   that the wallet is not asked a second time.
 

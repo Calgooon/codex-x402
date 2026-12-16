@@ -91,7 +91,8 @@ Then ask:
 
 ## Manual check
 
-Results are on stdout (JSON); what the helper says is on stderr.
+Results are on stdout (JSON); what the helper says while it works is on stderr, and a
+command that stops with an error gives its sentence as the JSON `message` on stdout.
 
 ```bash
 cd ~/.agents/skills/x402
@@ -108,9 +109,11 @@ cat VERSION
 saved payment and a `retry-payment` command, run that command; it presents the same
 payment again and never makes a new one.
 
-**From 1.1.8, everything the helper says is on stderr**, one message a line, and a
-service's own words are always quoted there; stdout holds only the result (the JSON,
-or the paid body as it came). A script that read `cli.py`'s status line
+**From 1.1.8, what the helper says while it works is on stderr**, one message a line,
+and a service's own words are always quoted there; stdout holds only the result (the
+JSON, or the paid body as it came). When a command stops with an error, its sentence,
+what to do next included, is the JSON `message` on stdout and may not also be on
+stderr: read both. A script that read `cli.py`'s status line
 (`Response: ...`), headers, `Body` label, `handshake` or `session` details, or
 `upload`'s "Public URL:" line from stdout must read stderr (the upload's URL stays in
 the JSON). `scripts/brc31_helpers.py` prints the same JSON as 1.1.7.
