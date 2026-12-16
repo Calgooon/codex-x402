@@ -14,9 +14,10 @@ description: >
 
 ## x402: BSV micropayment client for Codex
 
-Version 1.1.7. The commands below run the x402 helper's own code, carried
-unchanged from the helper 1.1.7 (commit `7a8805746377`). This release pays once
-per request.
+Version 1.1.8. The commands below run the x402 helper's own code, carried
+unchanged from the helper 1.1.8 (commit `8ba4419cf40e`). `pay` is once-only per
+request: run again for the same request, it takes up the earlier record and never
+makes a second payment.
 
 ### Resolve the helper first
 
@@ -56,33 +57,43 @@ handshake. Check MetaNet Client with
 ### Long calls: never let `pay` be cut off
 
 Codex stops a command after 10 seconds unless it is given a longer timeout, and a
-paid call can take minutes. **Run every `pay`, `retry-payment` and `upload` with
-`timeout_ms` of 1000000 (about 16 minutes).**
+paid call can take minutes: the helper waits for the wallet as long as the quote
+is open (up to five minutes, while the user approves in the wallet; it says
+"Waiting for your wallet (approve the payment if it asks)" once), then the agent
+works. **Run every `pay`, `retry-payment` and `upload` with `timeout_ms` of
+1000000 (about 16 minutes).**
 
 **After a paid call fails for any reason (cut off, no output, a 401, or any
-refusal), never run `pay` again for that request: treat the payment as made,
-because the wallet sends it before the door answers and the helper keeps a
-record of it, so either present that same payment again with `retry-payment`,
-or stop and tell the user what happened and the payment's txid.** The record is
-`~/.x402/pending/<txid>.json` (named once the wallet has answered); `pay`
-prints its path, and if `pay` printed nothing, `ls -t ~/.x402/pending/` lists
-the newest first (a `refund-<txid>.json` is a refund, not a payment). The record
-holds no command; run `"$PY" "$HELPER" retry-payment ~/.x402/pending/<txid>.json`.
-It presents the same payment, never a new one, while the quote's five-minute
-window is open, and refuses after it: then stop and tell the user, with the
-txid.
+refusal), never pay again for that request on your own: treat the payment as
+made, because the wallet sends it before the door answers and the helper keeps a
+record of it.** `pay` itself now refuses to pay twice: run again for the same
+request it resumes, waits on, or stops at the earlier record, and says what to
+do next. Do what that sentence says, and report it and the record's path to the
+user. Before the wallet is asked, `pay` prints one line on stderr, `Paying <amount>
+to <host>: the record is <path>; if this command is stopped, finish it with:
+<command>`: if the call was cut off, run that `retry-payment` command (if nothing
+was printed, `ls -t ~/.x402/pending/` lists the newest record first; a
+`refund-<txid>.json` is a refund, not a payment). `retry-payment` presents the
+same payment, or the one the wallet made after its answer was lost, never a new
+one, while the quote's five-minute window is open; after it, stop and tell the
+user, with the txid and the record. `pay ... --pay-again` buys the same request a
+second time: use it only when the user decides to buy again, never as your own
+cure for a failure.
 
 ### Commands
 
-All commands print JSON to stdout.
+Results are on stdout: the JSON (an error too, as `{"error", "message"}`), and
+nothing else. Everything the helper says (what the wallet and the service told
+it, what it did, what to do next) is on stderr, one message a line; a service's
+own words are always in quotes there. Read both.
 
 | Command | Purpose |
 |:--------|:--------|
 | `"$PY" "$HELPER" list` | List the agents in the x402agency.com registry |
 | `"$PY" "$HELPER" discover <name_or_url>` | Endpoints, pricing, input schemas of one agent |
 | `"$PY" "$HELPER" auth <METHOD> <name_or_url> [body]` | Authenticated request, no payment |
-| `"$PY" "$HELPER" pay <METHOD> <name_or_url> [body]` | Authenticated and paid request (handles the 402) |
-| `"$PY" "$HELPER" retry-payment <record> [--sign-multipart off\|on\|auto]` | Present a recorded payment again, never a new one |
+| `"$PY" "$HELPER" pay <METHOD> <name_or_url> [body] [--pay-again]` | Authenticated and paid request (handles the 402); takes up an open record of the same request instead of paying again; `--pay-again` only on the user's decision |
+| `"$PY" "$HELPER" retry-payment <record> [--sign-multipart off\|on\|auto]` | Present a recorded payment again, or one the wallet made after its answer was lost; never a new one |
 | `"$PY" "$HELPER" import-refund <record>` | Import a saved refund the wallet did not take |
 | `"$PY" "$HELPER" upload <file> [name_or_url] [retention_min] [--public-base URL]` | Pay for and upload a file (UHRP), return its public URL |
 | `"$PY" "$HELPER" identity` | The wallet's identity key |
@@ -120,26 +131,39 @@ minutes; full `https://` URLs work and bypass it.
   record to `~/.x402/pending/`; the wallet is asked to pay at most once per
   request. When the answer comes back, the transaction joins the record
   (`<txid>.json`). A served payment's record moves to `~/.x402/closed/`.
-- If the output names a record and a `retry-payment` command, **never run `pay`
-  again for that request.** Run the printed `retry-payment` command (same
-  wallet): it presents the SAME payment while the quote's five-minute window is
-  open, and refuses after it.
-- "Not found YET" means the wallet may still be completing the payment (an
-  approval prompt on screen): tell the user to approve or reject it in the
-  wallet, then run the printed `retry-payment`. "It made no payment" appears only
-  when the wallet answered with a refusal.
-- A 409 after a lost answer means the door took the payment: report the record
-  to the user. An `ERR_QUOTE_EXPIRED` to a payment presented before means the
-  door may already have taken it: never pay again; report the record and any
-  status or owed route the helper names.
-- 408, 429, `retryable: true` and a retryable 503 (`ERR_PAYMENT_UNAVAILABLE`,
-  `ERR_HEADER_SERVICE_UNAVAILABLE`) are handled by the helper: it presents the
-  same payment again after `Retry-After`. A 202 is polled while the window is
-  open. Any other 4xx (400 `ERR_PAYMENT_INVALID` among them: a refusal that is
+- If the wallet's answer is lost, the helper looks for the payment in the wallet
+  every few seconds while the quote is open, and when it appears presents that
+  same payment, once. If the quote ends first, it says what the wallet listed and
+  when, why it did not present it, and what to do.
+- Every sentence about the user's money ends with what to do next, which is
+  what `pay` would do with that record now: follow it, and report the sentence
+  and the record's path to the user. The helper reports what the wallet and the
+  service told it; it does not see the network, so it never says where the
+  coins are.
+- `pay` run again for the same request (the same agent, method, path, query and
+  body; for `upload`, the same file) answers the earlier record in one of four
+  ways: it RESUMES one whose quote is open (no new payment); it WAITS when the
+  wallet's earlier call got no answer and the quote ended less than 15 minutes
+  ago (tell the user to reject any approval for this request in the wallet, and
+  wait until the time it names); it STOPS with a sentence when the earlier
+  record holds or may hold a payment it can no longer present ("Do not pay
+  again": the record goes to the agent's operator; tell the user); otherwise it
+  goes on and pays.
+- A 409, or an `ERR_QUOTE_EXPIRED` to a payment presented before: the helper
+  quotes the door's answer and says how many times it presented the payment.
+  Never pay again; report the record and any status or owed route it names.
+- 408, 429, and a 503 that is `retryable: true` or names
+  `ERR_PAYMENT_UNAVAILABLE` or `ERR_HEADER_SERVICE_UNAVAILABLE` are handled by
+  the helper: it presents the same payment again after `Retry-After`
+  (`retryable` on any other status is not read). A 202 is polled while the window
+  is open. Any other 4xx (400 `ERR_PAYMENT_INVALID` among them: a refusal that is
   the payer's to correct) or a redirect stops with the record kept and the
   door's code named. The payment may already have left the wallet: never pay
   again; show the user the door's reason and the txid.
-- `pay` lists, before it pays, any record `retry-payment` can still act on.
+- Only one run presents a payment at a time: a second says another run holds it
+  and does nothing.
+- `pay` lists, before it pays, any other request's record `retry-payment` can
+  still act on.
 - A refund the wallet did not accept is saved with an `import-refund` command,
   and the command exits non-zero: run that command.
 - A refund owed but not paid inline is named with its `/owed/<claim_id>` route:
@@ -176,9 +200,9 @@ Pricing is $0.05 per GB-month with a 1,000-sat minimum.
 | MetaNet Client not running | Start it, or install it from https://getmetanet.com |
 | `No module named 'requests'`, or a Python error at import | The skill's environment is missing or too old: ask the user to run `"$X402_DIR/setup"` (it needs Python 3.9 or later, which a Mac has, and says how to get one) |
 | Sandbox refusal writing `~/.x402` or reaching localhost | Ask the user to approve the command outside the sandbox |
-| Payment error | Check the wallet for an approval prompt, or insufficient funds; follow the printed `retry-payment`, never `pay` again |
+| Payment error | Check the wallet for an approval prompt, or insufficient funds; do what the helper's last sentence says (the printed `retry-payment`, or wait, or stop and report), never `--pay-again` on your own |
 | A 401 that persists | `"$PY" "$X402_DIR/cli.py" session --clear <server_url>`, then rerun the `auth` call (the helper already clears a stale session once); if the output names a record, run its printed `retry-payment`, never `pay` |
-| Verbose output | `"$PY" "$X402_DIR/cli.py" -v auth POST "<url>"` |
+| Verbose output | `"$PY" "$X402_DIR/cli.py" -v auth POST "<url>"`: the body is on stdout; the status line (`Response: <status> ...`), the headers and the labels are on stderr |
 
 The helper's own notes on every module are in `lib/CLAUDE.md`; the answer table
 it keys on is in `upstream/README.md` ("What the helper does with each answer").

@@ -17,6 +17,7 @@ Steps, each a `python3 scripts/brc31_helpers.py ...` subprocess:
   pay               a paid request: a signed 200, exactly one createAction, record closed
   refused           a paid request whose answer is lost, then refused by the door
                     (409: it took the first send): one createAction, the record KEPT
+  pay again         the same request run again: no second createAction, the record kept
   retry-payment     a large payment refused (401) in the default multipart form, record
                     kept; `retry-payment --sign-multipart on <record>` presents the SAME
                     payment and is served: no second createAction
@@ -134,6 +135,11 @@ try:
          and states == ["replayed-unconfirmed"],
          createAction=creates() - before, states=states, exit=rc,
          says=(err.strip().splitlines() or [""])[-1][:200])
+    before = creates()  # the same request again: pay answers the record, never pays twice
+    rc, out, stdout, err = helper("pay", "POST", f"{proxy}/paid", '{"q":3}')
+    step("pay again for the same request makes no second payment", creates() == before
+         and records() == kept, createAction=creates() - before, exit=rc,
+         says=str((out or {}).get("message") or "")[:300])
     for p in kept:  # set aside: the next step counts its own record
         p.rename(p.with_suffix(".seen"))
 

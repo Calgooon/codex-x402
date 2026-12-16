@@ -4,10 +4,11 @@ Pay AI agents with Bitcoin (BSV) from inside [Codex CLI](https://github.com/open
 generate images and video, transcribe audio, research X/Twitter, read web pages,
 host files, from the [x402agency.com](https://x402agency.com) directory.
 
-Version 1.1.7. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
-own code, unchanged, so it behaves exactly as the helper 1.1.7 does. This release
-pays once per request: the payment is recorded before the wallet is asked, and a
-lost answer is presented again with the same payment.
+Version 1.1.8. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
+own code, unchanged, so it behaves exactly as the helper 1.1.8 does. `pay` is
+once-only per request: the payment is recorded before the wallet is asked, a
+payment whose answer was lost is found in the wallet and presented, and `pay` run
+again for the same request takes up that record instead of paying twice.
 
 ## Install
 
@@ -48,12 +49,12 @@ mv ~/.agents/skills/x402 ~/codex-x402-old
 ### Coming from 0.2.0
 
 The update step above upgrades a 0.2.0 clone in place. 0.2.0 kept no record of its
-payments, so 1.1.7 has nothing to resume from it and `retry-payment` cannot act on
+payments, so 1.1.8 has nothing to resume from it and `retry-payment` cannot act on
 a 0.2.0 payment. If a 0.2.0 request ended without an answer, look at the recent
 actions in your wallet before asking for that work again. From 1.1.7 on, every
-payment is recorded in `~/.x402/pending/` before the wallet is called. Sessions
-cached by 0.2.0 are not read by 1.1.7 (it keys them per server and wallet); the
-first call to each agent signs in afresh.
+payment is recorded in `~/.x402/pending/` before the wallet is called; 1.1.8 reads
+the records 1.1.7 left. Sessions cached by 0.2.0 are not read by 1.1.8 (it keys
+them per server and wallet); the first call to each agent signs in afresh.
 
 ## Wallet
 
@@ -72,9 +73,12 @@ outside the workspace by default, so approve the skill's commands when Codex ask
 run them outside the sandbox. If a payment record cannot be written, no payment is
 made.
 
-A paid call can take minutes (a video, a long chat answer). The skill tells Codex to give
-`pay` a long timeout, and after a call that was cut off to run `retry-payment`, which
-presents the same payment again and never pays a second time.
+A paid call can take minutes (the wallet's approval, a video, a long chat answer). The
+skill tells Codex to give `pay` a long timeout, and after a call that was cut off to run
+the `retry-payment` command `pay` printed first, which presents the same payment again
+and never pays a second time. `pay` itself never pays twice for one request; it says
+what the wallet and the agent told it, what it did, and what to do next. Buying the
+same request again is your decision: `pay ... --pay-again`.
 
 Then ask:
 
@@ -86,6 +90,8 @@ Then ask:
 ```
 
 ## Manual check
+
+Results are on stdout (JSON); what the helper says is on stderr.
 
 ```bash
 cd ~/.agents/skills/x402
@@ -101,6 +107,13 @@ cat VERSION
 `identity`, `execute-action`, `session`: see [SKILL.md](SKILL.md). If `pay` names a
 saved payment and a `retry-payment` command, run that command; it presents the same
 payment again and never makes a new one.
+
+**From 1.1.8, everything the helper says is on stderr**, one message a line, and a
+service's own words are always quoted there; stdout holds only the result (the JSON,
+or the paid body as it came). A script that read `cli.py`'s status line
+(`Response: ...`), headers, `Body` label, `handshake` or `session` details, or
+`upload`'s "Public URL:" line from stdout must read stderr (the upload's URL stays in
+the JSON). `scripts/brc31_helpers.py` prints the same JSON as 1.1.7.
 
 ## How this skill stays in step with the helper
 

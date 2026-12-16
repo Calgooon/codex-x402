@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.1.8
+
+The Codex skill takes the x402 helper 1.1.8 (commit `8ba4419cf40e`), unchanged.
+
+- **`pay` is once-only per request.** Run again for the same request (the same agent,
+  method, path, query and body; for `upload`, the same file), `pay` takes up the earlier
+  record: it presents the same payment while the quote is open, waits when the wallet may
+  still be showing an approval, or stops with what to do. It never makes a second payment;
+  `pay ... --pay-again` buys again, only when you decide to.
+- **A payment whose answer was lost is found and presented.** If the wallet pays but its
+  answer never reaches the helper, the helper finds the payment in the wallet while the
+  quote is open and presents that same payment, once. `retry-payment` does the same.
+- **The wallet is waited on while the quote lives**, about five minutes instead of two,
+  so an owner who approves late still gets the work; the helper says once that it is
+  waiting for the wallet. Before it asks, `pay` prints the record's path and the exact
+  `retry-payment` command that finishes it if the call is cut off.
+- **The helper says what the wallet and the agent told it, what it did, and what to do
+  next.** Every sentence about your money ends with the next step, which is what `pay`
+  would do with that record now. An agent's own words are always quoted.
+- **Results on stdout, the helper's voice on stderr.** stdout holds only the JSON (or
+  the paid body as it came); everything the helper says is on stderr, one message a
+  line. `cli.py`'s status line, headers and labels moved from stdout to stderr.
+  `scripts/brc31_helpers.py` prints the same JSON as 1.1.7.
+- **`retryable: true` is read on a 503 only.** On any other status the answer is read
+  as its status says.
+- **SKILL.md** tells Codex to follow the helper's last sentence after a failed paid call,
+  never to pay again on its own, and never to use `--pay-again` as a cure for a failure.
+- **The offline smoke** runs `pay` again for a request whose payment is held and checks
+  that the wallet is not asked a second time.
+
+Python 3.9 or later, as before; the wallet is `X402_WALLET_URL`, by default MetaNet
+Client at `localhost:3321`. Records left by 1.1.7 in `~/.x402/` are read by 1.1.8.
+Update with `git -C ~/.agents/skills/x402 pull --ff-only -q && ~/.agents/skills/x402/setup`.
+
 ## 1.1.7
 
 The Codex skill now runs the x402 helper's own code, unchanged, at the helper's 1.1.7
