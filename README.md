@@ -6,9 +6,11 @@ host files, from the [x402agency.com](https://x402agency.com) directory.
 
 Version 1.1.8. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
 own code, unchanged, so it behaves exactly as the helper 1.1.8 does. `pay` is
-once-only per request: the payment is recorded before the wallet is asked, a
-payment whose answer was lost is found in the wallet and presented, and `pay` run
-again for the same request takes up that record instead of paying twice.
+once-only per unsettled request: the payment is recorded before the wallet is asked,
+a payment whose answer was lost is found in the wallet and presented, and `pay` run
+again for the same request takes up that record instead of paying twice. A request
+already served or refunded is a new purchase: `pay` run again for it pays again, so
+to see an answer again, read the saved result.
 
 ## Install
 
@@ -76,7 +78,8 @@ made.
 A paid call can take minutes (the wallet's approval, a video, a long chat answer). The
 skill tells Codex to give `pay` a long timeout, and after a call that was cut off to run
 the `retry-payment` command `pay` printed first, which presents the same payment again
-and never pays a second time. `pay` itself never pays twice for one request; it says
+and never pays a second time. `pay` itself never pays twice for an unsettled request (one already
+served or refunded is a new purchase); it says
 what the wallet and the agent told it, what it did, and what to do next. Buying the
 same request again is your decision: `pay ... --pay-again`.
 

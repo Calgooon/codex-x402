@@ -4,11 +4,12 @@
 
 The Codex skill takes the x402 helper 1.1.8 (commit `8ba4419cf40e`), unchanged.
 
-- **`pay` is once-only per request.** Run again for the same request (the same agent,
+- **`pay` is once-only per unsettled request.** Run again for the same request (the same agent,
   method, path, query and body; for `upload`, the same file), `pay` takes up the earlier
   record: it presents the same payment while the quote is open, waits when the wallet may
   still be showing an approval, or stops with what to do. It never makes a second payment;
-  `pay ... --pay-again` buys again, only when you decide to.
+  `pay ... --pay-again` buys again, only when you decide to. A request already served
+  or refunded is a new purchase: `pay` run again for it pays again.
 - **A payment whose answer was lost is found and presented.** If the wallet pays but its
   answer never reaches the helper, the helper finds the payment in the wallet while the
   quote is open and presents that same payment, once. `retry-payment` does the same.

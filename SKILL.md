@@ -16,8 +16,10 @@ description: >
 
 Version 1.1.8. The commands below run the x402 helper's own code, carried
 unchanged from the helper 1.1.8 (commit `8ba4419cf40e`). `pay` is once-only per
-request: run again for the same request, it takes up the earlier record and never
-makes a second payment.
+unsettled request: run again for the same request, it takes up the earlier record
+and never makes a second payment. A request already SERVED (or refunded) is closed:
+running `pay` again for it buys it again. To see an answer again, read the saved
+result (the output you kept, or the file you wrote it to); never call `pay` for that.
 
 ### Resolve the helper first
 
@@ -66,8 +68,8 @@ works. **Run every `pay`, `retry-payment` and `upload` with `timeout_ms` of
 **After a paid call fails for any reason (cut off, no output, a 401, or any
 refusal), never pay again for that request on your own: treat the payment as
 made, because the wallet sends it before the door answers and the helper keeps a
-record of it.** `pay` itself now refuses to pay twice: run again for the same
-request it resumes, waits on, or stops at the earlier record, and says what to
+record of it.** `pay` itself now refuses to pay twice for an unsettled request: run
+again for the same request it resumes, waits on, or stops at the earlier record, and says what to
 do next. Do what that next-step sentence says (not the closing `--pay-again`
 offer, which is the user's to choose), and report it and the record's path to the
 user. Before the wallet is asked, `pay` prints one line on stderr, `Paying <amount>
@@ -95,7 +97,7 @@ also be on stderr. Read both.
 | `"$PY" "$HELPER" list` | List the agents in the x402agency.com registry |
 | `"$PY" "$HELPER" discover <name_or_url>` | Endpoints, pricing, input schemas of one agent |
 | `"$PY" "$HELPER" auth <METHOD> <name_or_url> [body]` | Authenticated request, no payment |
-| `"$PY" "$HELPER" pay <METHOD> <name_or_url> [body] [--pay-again]` | Authenticated and paid request (handles the 402); takes up an open record of the same request instead of paying again; `--pay-again` only on the user's decision |
+| `"$PY" "$HELPER" pay <METHOD> <name_or_url> [body] [--pay-again]` | Authenticated and paid request (handles the 402); takes up an open record of the same request instead of paying again; a request already served or refunded is a new purchase (pays again); `--pay-again` only on the user's decision |
 | `"$PY" "$HELPER" retry-payment <record> [--sign-multipart off\|on\|auto]` | Present a recorded payment again, or one the wallet made after its answer was lost; never a new one |
 | `"$PY" "$HELPER" import-refund <record>` | Import a saved refund the wallet did not take |
 | `"$PY" "$HELPER" upload <file> [name_or_url] [retention_min] [--public-base URL]` | Pay for and upload a file (UHRP), return its public URL |
