@@ -54,28 +54,27 @@ handshake. Check MetaNet Client with
 
 ### Paid calls: the time limit, and never pay again
 
-Codex stops a command after 10 seconds unless it is given a longer timeout. **Run
-every `pay`, `retry-payment`, `upload`, `retry-upload` and `execute-action` with
-`timeout_ms` of 1000000 (about 16 minutes)** and let it run to its own end. One that
-seems to hang is at work: it waits up to five minutes for the user to approve in the
-wallet, then for the agent (often a wait the agent asked for), and if no final answer
-comes it asks the agent what happened for up to about ten minutes more.
+Codex stops a command after 10 seconds unless it is given a longer timeout. **Run every
+`pay`, `retry-payment`, `upload`, `retry-upload` and `execute-action` with `timeout_ms` of
+3000000 (about 50 minutes)** and let it run to its own end. One that seems to hang is at
+work: `execute-action` waits only 30 seconds for the wallet; any other waits up to five
+minutes for the user to approve there, then for the agent (often a wait the agent asked for),
+and if no final answer comes it asks what happened for up to about ten minutes more.
 
-**Once a `pay` or `upload` has started, never run `pay` or `upload` again for that
-request on your own, however it ended (served, cut off, no output, a 401, any
-refusal).** Treat the payment as made. A request already served or refunded is
-settled, so `pay` run again buys it again: to see an answer again, read the output
-you kept. `--pay-again` buys an unsettled request a second time: only the user
-decides that. Instead:
+**Once a `pay` or `upload` has started, never run `pay` or `upload` again for that request on
+your own, however it ended (served, cut off, no output, a 401, any refusal).** Treat the
+payment as made. A request already served or refunded is settled, so `pay` run again buys it
+again: to see an answer again, read the output you kept. `--pay-again` buys an unsettled
+request a second time: only the user decides that. Instead:
 
-- **Cut off, or "The answer could not be written out" on stderr:** the payment is
-  recorded. Run the command the helper named; it asks for the answer and pays
-  nothing more. `pay` and `upload` print it before the wallet is asked (`Paying
-  <amount> to <host>: the record is <path>; if this command is stopped, finish it
-  with: <command>`). For an upload, then also run `retry-upload
-  ~/.x402/pending/<txid>.json` with the txid `retry-payment` names (it looks under
-  `closed/` too): it sends the file. A cut-off `retry-payment` or `retry-upload`: run
-  it again. If nothing was printed, `ls -t ~/.x402/pending/` lists the newest first.
+- **Cut off, or "The answer could not be written out" on stderr:** the payment is recorded.
+  Run the command the helper named; it asks for the answer and pays nothing more. `pay` and
+  `upload` print it before the wallet is asked (`Paying <amount> to <host>: the record is
+  <path>; if this command is stopped, finish it with: <command>`). For an upload, then run
+  `retry-upload ~/.x402/pending/<txid>.json` with the txid `retry-payment` names (it looks
+  under `closed/` too): it sends the file. A cut-off `retry-payment` or `retry-upload`: run
+  it again. If nothing was printed: `ls -t ~/.x402/pending/` (newest first); an upload not
+  there: `ls -t ~/.x402/closed/`, then `retry-upload` on its record. In neither: say so.
 - **Stopped with a message:** run the command it names (`retry-payment`,
   `retry-upload`, `import-refund` or an `auth GET`), or do what its next-step
   sentence says, and report that sentence, the txid and the record's path to the
@@ -133,11 +132,14 @@ minutes; full `https://` URLs work and bypass it.
    - `presenting` with a `refund` whose `accepted` is false: the wallet did not take
      the refund. Run each `import-refund` command it names (there can be two) once, also
      when the exit code is 0 (the message says the request was served).
-6. **Action.** If `pay` returns `pending_action` (the 1Sat agent), show its
-   costs and ask the user before `execute-action`. Never broadcast on your own. If
-   stderr says "the transaction WAS SENT", it is done, whatever the exit code: tell the
-   user the txid and never rerun it ("MADE AND NOT SENT": made, not broadcast). If
-   it ended with no txid, ask the user to look in the wallet before any other run.
+6. **Action.** If `pay` returns `pending_action` (the 1Sat agent), show its costs and ask the
+   user before `execute-action`. Never broadcast on your own. If stderr says "The transaction
+   WAS SENT", it is done, whatever the exit code: tell the user the txid and never rerun it
+   ("MADE AND NOT SENT": made, not broadcast). If it ended with no txid, treat it as possibly
+   sent and never rerun it on your own: it waits only 30 seconds for the wallet, and an
+   approval given later still sends it. Ask the user to reject any request for it still open
+   in the wallet, then to look for the transaction there. Only when none is open and none is
+   listed may the user decide to run it again.
 7. **Async jobs.** Poll `GET <agent>/status/<id>` with `auth` (or `pay`), never
    with plain `curl`: both import a deferred refund a door serves once.
 

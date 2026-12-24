@@ -168,11 +168,13 @@ try:
     p = unread("execute-action", json.dumps({"description": "smoke", "outputs": [
         {"satoshis": 1, "lockingScript": "51", "outputDescription": "smoke"}]}))
     sent = wallet("listActions", {"limit": 1000})["actions"][-1]["txid"]
+    said = p.stderr.strip().splitlines()[-2:] or [""]
     step("execute-action whose result nobody reads names the sent transaction",
-         p.returncode == 1 and creates() - before == 1 and f"WAS SENT: txid {sent}" in p.stderr
-         and "do not execute this action again" in p.stderr.lower(),
-         createAction=creates() - before, exit=p.returncode,
-         says=(p.stderr.strip().splitlines() or [""])[-1][:300])
+         p.returncode == 1 and creates() - before == 1
+         and said[0].startswith("The answer could not be written out")
+         and f"The transaction WAS SENT: txid {sent}" in said[-1]
+         and "do not execute this action again" in said[-1].lower(),
+         createAction=creates() - before, exit=p.returncode, says=said[-1][:300])
 
     before = creates()
     urllib.request.urlopen(f"http://127.0.0.1:{CONTROL}/_arm").read()
