@@ -54,12 +54,15 @@ handshake. Check MetaNet Client with
 
 ### Paid calls: the time limit, and never pay again
 
-Codex stops a command after 10 seconds unless it is given a longer timeout. **Run every
-`pay`, `retry-payment`, `upload`, `retry-upload` and `execute-action` with `timeout_ms` of
-3000000 (about 50 minutes)** and let it run to its own end. One that seems to hang is at
-work: `execute-action` waits only 30 seconds for the wallet; any other waits up to five
-minutes for the user to approve there, then for the agent (often a wait the agent asked for),
-and if no final answer comes it asks what happened for up to about ten minutes more.
+**Run every `pay`, `retry-payment`, `upload`, `retry-upload` and `execute-action` to its own
+end.** If `exec_command` takes `timeout_ms`, give 3000000 (about 50 minutes; without it, 10
+seconds). If not (Codex's default), a long command comes back STILL RUNNING ("Process running
+with session ID <n>"): poll that session (`write_stdin`, its `session_id`, no `chars`,
+`yield_time_ms` 300000) until "Process exited with code", and read every poll's output. **NEVER
+start the command again while it runs**; only one that ENDED without its answer is cut off. One
+that seems to hang is at work: `execute-action` waits only 30 seconds for the wallet; any other
+waits up to five minutes for the user to approve there, then for the agent (often a wait it asked
+for), and if no final answer comes it asks what happened for up to about ten minutes more.
 
 **Once a `pay` or `upload` has started, never run `pay` or `upload` again for that request on
 your own, however it ended (served, cut off, no output, a 401, any refusal).** Treat the
@@ -184,11 +187,10 @@ minutes; full `https://` URLs work and bypass it.
 
 ### Large payments
 
-Above 8,192 bytes of payment JSON the payment travels in a multipart body
-(every x402agency.com agent advertises it). `X402_SIGN_MULTIPART_BOUNDARY`
-(`off` default, `on`, `auto`) sets how the request signature covers the
-multipart content type. A 401 to a multipart payment names
-`retry-payment --sign-multipart off|on|auto <record>`: run that.
+Above 8,192 bytes of payment JSON the payment travels in a multipart body (every
+x402agency.com agent advertises it). `X402_SIGN_MULTIPART_BOUNDARY` (`off` default, `on`,
+`auto`) sets how the request signature covers the multipart content type. A 401 to a
+multipart payment names `retry-payment --sign-multipart off|on|auto <record>`: run that.
 
 ### File uploads
 
