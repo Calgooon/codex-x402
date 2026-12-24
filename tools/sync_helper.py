@@ -49,7 +49,8 @@ RULES = [
     ("CHANGELOG.md", "upstream/CHANGELOG.md"),
     ("LICENSE", "upstream/LICENSE"),
 ]
-IGNORE_PREFIXES = (".claude-plugin/", ".github/", ".claude-docs-logs/", ".gitignore")
+IGNORE_PREFIXES = (".claude-plugin/", ".github/", ".claude-docs-logs/", ".gitignore",
+                   "NORTH-STAR.md")  # the helper's own; this repository has its own
 # Carried directories that hold nothing but carried files.
 CARRIED_DIRS = ("lib", "scripts", "upstream")
 
