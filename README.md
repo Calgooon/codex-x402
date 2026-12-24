@@ -138,9 +138,14 @@ refund it still owes, and `upload` (the `record` and the `command` to run) when 
 upload stopped. A paid answer that came back exits 0 even if a refund beside it still
 waits to be imported.
 
-From 1.1.10 `payment.state` is `delivered` for every request that was served, also when
-part of the payment came back, and `refunded` only for one that was not served. When
-stdout does not take a paid answer, stderr says so in two lines, the second with the
+From 1.1.10 `payment.state`, printed with a paid call's answer, is `delivered` for a
+request that was served, also when part of the payment came back, with one exception:
+when the wallet did not take the refund beside the answer, the state is another one
+(usually `presenting`), `refund.accepted` is false, the message says the request was
+served, and `refund` names the `import-refund` command for the saved refund. `refunded`
+is only for a request that was not served.
+
+When stdout does not take a paid answer, stderr says so in two lines, the second with the
 command that asks for it, and the exit code is 1.
 
 ## How this skill stays in step with the helper

@@ -7,9 +7,10 @@ paying code is the helper's at that commit, byte for byte.
 
 - **A command Codex cuts off keeps its answer within reach.** `pay` and `retry-payment`
   close a payment's record only after the answer has been written. Cut off before that,
-  the record stays open: run the `retry-payment` command `pay` printed (or the same `pay`
-  again), and it goes on from that same payment and makes no new one. At an agent that
-  answers what happened to a payment, you get the copy of the answer it kept.
+  the record stays open. Once the payment has been made, the `retry-payment` command `pay`
+  printed (or the same `pay` again) goes on from that same payment and makes no new one.
+  At an agent that answers what happened to a payment, you get the copy of the answer it
+  kept.
 - **A served call says it was served.** When the unused part of a payment comes back, as
   from a call priced on usage, `payment.state` is `delivered` and the message says how
   much: "The request was served, and 794 of the 889 sats paid came back as a refund".
