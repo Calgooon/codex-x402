@@ -15,6 +15,8 @@ Steps, each a `python3 scripts/brc31_helpers.py ...` subprocess:
   identity          the stub wallet's key
   auth              an unpaid request: a signed 402, no createAction
   pay               a paid request: a signed 200, exactly one createAction, record closed
+  retry-upload      on that closed record, which is no upload's: refused in words, no
+                    createAction
   refused           a paid request whose answer is lost, then refused by the door
                     (409: it took the first send): one createAction, the record KEPT
   pay again         the same request run again: no second createAction, the record kept
@@ -125,6 +127,12 @@ try:
          and not records() and len(closed) == 1,
          status=(out or {}).get("status"), createAction=creates() - before, state=pay.get("state"),
          closed=len(closed))
+
+    before = creates()  # retry-upload is reachable here, and asks the wallet for nothing
+    rc, out, _, _ = helper("retry-upload", str(closed[0]) if closed else "none")
+    says = str((out or {}).get("message") or "")
+    step("retry-upload refuses a record that is no upload's", rc != 0 and "is not an upload's" in says
+         and creates() == before, createAction=creates() - before, exit=rc)
 
     before = creates()
     urllib.request.urlopen(f"http://127.0.0.1:{CONTROL}/_arm").read()

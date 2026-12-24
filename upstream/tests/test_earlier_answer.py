@@ -25,12 +25,13 @@ TXID = "ab" * 32
 STOPPED = ("terminal-unresolved", "replayed-unconfirmed", "expired-unclaimed",
            "expired-after-send", "window-closed")
 SERVED = ("delivered", "refunded", "wallet-refused", "no-payment-found")
+UNKEPT = "served-not-kept"          # closed on the door's word: served, no copy of the answer
 
 # --- the axes: every value the helper can write, and the clock, and the wallet now ---
 
 AXES = {
     # None: a record written before records had a state (1.1.4).
-    "state": (None, "creating", "wallet-answer-lost", "presenting", *STOPPED, *SERVED),
+    "state": (None, "creating", "wallet-answer-lost", "presenting", *STOPPED, *SERVED, UNKEPT),
     "payment": (False, True),
     # What the wallet last listed: (wallet_answer, wallet_status, txid as listed).
     "wallet": (None, ("not-found-yet",), ("unavailable",), ("none",),
@@ -42,6 +43,8 @@ AXES = {
     "undelivered": (False, True),
     "bought_again": (False, True),
     "closed": (False, True),
+    # A paid upload whose result has not been given (slot_of): its place, or its file stored.
+    "slot": (None, "live", "expired", "stored", "none"),
     "clock": ("open", "at-end", "grace", "grace-end", "late"),
     "now": (payment.LISTS_SENT, payment.LISTS_UNSENT, payment.LISTS_NOTHING,
             payment.LISTS_UNKNOWN),
@@ -68,18 +71,19 @@ IMPOSSIBLE = [
      "which runs only on a record holding its transaction; a record with no state is 1.1.4's, "
      "and 1.1.4 wrote records only with a transaction",
      lambda f: not f["payment"] and f["state"] in (None, "presenting", *STOPPED)),
-    ("a closed state in pending/: _close_record writes it only into closed/ (a failed write "
-     "deletes the pending file); a record carrying one is IGNORE through closed_at, below",
-     lambda f: f["state"] in SERVED and not f["closed"]),
+    ("a closed state in pending/: _close_record writes it only into closed/, or beside "
+     "its closed_at (an upload's record that cannot be moved); a record carrying one is IGNORE through closed_at, below",
+     lambda f: f["state"] in (*SERVED, UNKEPT) and not f["closed"]),
     ("a transaction with a wallet answer other than a sent payment with its txid: only a "
      "found, sent payment with a txid is presented (_find_and_present)",
      lambda f: f["payment"] and f["wallet"] is not None
      and not (_listed(f) == "sent" and f["wallet"][2] == TXID)),
     ("sends, or a saved refund, on a record with no transaction: both are written by "
      "_send_pending only (refund.py's own record of a served refund, refund-not-imported, is "
-     "a row: LEGACY below)",
+     "a row: LEGACY below; a closed served-not-kept record keeps its sends, not its "
+     "transaction: its own family below)",
      lambda f: not f["payment"] and (f["sends"] or f["refund"])
-     and f["state"] != "refund-not-imported"),
+     and f["state"] not in ("refund-not-imported", UNKEPT)),
     ("a saved refund with no send, or outside presenting: it is saved from a door's answer "
      "to a send, while the record is presenting, and retry-payment refuses such a record "
      "(a record with no state is 1.1.4's, which counted no sends: a row)",
@@ -100,7 +104,21 @@ IMPOSSIBLE = [
      lambda f: f["state"] is None and (f["wallet"] is not None or f["call"] is not None
                                        or f["undelivered"])),
     ("a closed_at with a state that is not a closed state: _close_record sets both at once",
-     lambda f: f["closed"] and f["state"] not in SERVED),
+     lambda f: f["closed"] and f["state"] not in (*SERVED, UNKEPT)),
+    ("served-not-kept with anything but its closed record's members: _close_record keeps no "
+     "transaction, wallet look, call, saved refund or UNDELIVERED for it, and it is written "
+     "only for a record that was presented",
+     lambda f: f["state"] == UNKEPT and (f["payment"] or f["wallet"] is not None
+                                         or f["call"] is not None or f["refund"] is not None
+                                         or f["undelivered"] or not f["sends"])),
+    ("a place for an upload's file on a record that holds no paid answer: _keep_slot writes it "
+     "only from one, which closes the record or saves the refund in it",
+     lambda f: f["slot"] and f["slot"] != "none" and not (
+         f["state"] in ("delivered", "refunded") and f["closed"]
+         or f["refund"] and f["state"] == "presenting")),
+    ("an upload's paid answer that named no place, on a record not closed as delivered: any "
+     "other record of an upload is a row of its own state",
+     lambda f: f["slot"] == "none" and f["state"] != "delivered"),
 ]
 
 # --- the table, written by hand from the rule; the first row that matches answers ---
@@ -119,6 +137,18 @@ def _no_answer(f):
 
 
 TABLE = [
+    ("Closed as `served-not-kept` (the door served the payment and keeps no copy of the "
+     "answer), not bought again on purpose", STOP,
+     lambda f: f["state"] == UNKEPT and not f["bought_again"]),
+    ("An `upload` paid for and answered with a place for its file, the file not known to be "
+     "stored, that place not expired, not bought again on purpose", RESUME,
+     lambda f: f["slot"] == "live" and not f["bought_again"]),
+    ("An `upload` whose file is stored and whose result has not been given, the hosting paid "
+     "for not over, not bought again on purpose", RESUME,
+     lambda f: f["slot"] == "stored" and not f["bought_again"]),
+    ("An `upload` paid for whose answer named no place for its file and carried no new "
+     "refund, not bought again on purpose", STOP,
+     lambda f: f["slot"] == "none" and not f["bought_again"]),
     ("Closed (`closed_at`), or already bought again on purpose (`bought_again_at`)", IGNORE,
      lambda f: f["closed"] or f["bought_again"]),
     ("Served: a saved refund (imported or not)", IGNORE,
@@ -167,7 +197,7 @@ TABLE = [
      "and the wallet cannot be asked now", STOP,
      lambda f: True),
 ]
-CLOSES = TABLE[12][0]          # the row whose record is closed as no-payment-found
+CLOSES = TABLE[16][0]          # the row whose record is closed as no-payment-found
 
 
 def _expected(f):
@@ -206,6 +236,13 @@ def _build(f) -> dict:
         record["bought_again_at"] = EXP - 5
     if f["closed"]:
         record["closed_at"] = EXP - 5
+    if f["slot"] == "stored":
+        record["upload"] = {"stored_at": EXP - 200, "hosted_until": EXP * 9}
+    elif f["slot"] == "none":
+        record["upload"] = {"file": "/f"}
+    elif f["slot"]:
+        record["upload"] = {"uploadURL": "https://storage.test/b/k", "expires_at":
+                            EXP * 9 if f["slot"] == "live" else EXP - 200}
     return record
 
 
@@ -259,7 +296,7 @@ def _features(record: dict, clock: str, now: str) -> dict:
         "refund": None if response is None else "imported" if record.get(
             "refund_imported") else "saved",
         "undelivered": "UNDELIVERED" in record, "bought_again": "bought_again_at" in record,
-        "closed": "closed_at" in record, "clock": clock, "now": now,
+        "closed": "closed_at" in record, "slot": None, "clock": clock, "now": now,
     }
 
 

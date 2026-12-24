@@ -10,13 +10,52 @@ import json
 import os
 import sys
 
+import socket
+
 import pytest
+
+# No test reaches a socket: every connect is refused and counted, and a run with
+# any connect fails (the count is printed at the end).  No wallet, no door, no
+# public source is ever reached from the suite.
+CONNECTS = []
+
+
+def _refuse(self, address, *args, **kwargs):
+    CONNECTS.append(address)
+    raise ConnectionRefusedError(f"tests reach no socket (tried {address!r})")
+
+
+def pytest_configure(config):
+    socket.socket.connect = _refuse
+    socket.socket.connect_ex = _refuse
+
+
+def pytest_terminal_summary(terminalreporter):
+    terminalreporter.write_line(f"socket connections attempted: {len(CONNECTS)}")
+
+
+def pytest_sessionfinish(session, exitstatus):
+    if CONNECTS:
+        session.exitstatus = 1
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "skills", "x402"))
 
 import requests  # noqa: E402
 
 from lib import metanet, session as session_mod  # noqa: E402
+
+def atomic_tx(seed: bytes) -> tuple[str, str]:
+    """A refund's transaction as a door sends it: Atomic BEEF (BRC-95) of one transaction
+    (no proof), base64, with that transaction's own txid."""
+    import hashlib
+    raw = (b"\x01\x00\x00\x00" + b"\x01" + hashlib.sha256(seed).digest() + b"\x00" * 4
+           + b"\x00" + b"\xff" * 4 + b"\x01" + (3).to_bytes(8, "little") + b"\x00"
+           + b"\x00" * 4)
+    txid = hashlib.sha256(hashlib.sha256(raw).digest()).digest()[::-1]
+    beef = ((0x01010101).to_bytes(4, "little") + txid[::-1] + (0xEFBE0001).to_bytes(4, "little")
+            + b"\x00" + b"\x01" + raw + b"\x00")
+    return base64.b64encode(beef).decode(), txid.hex()
+
 
 KEY_A = "02" + "aa" * 32
 KEY_B = "03" + "bb" * 32
@@ -43,6 +82,20 @@ class FakeResponse:
         if self._body is None:
             raise ValueError("no body")
         return self._body
+
+
+class FileResponse(FakeResponse):
+    """An address that serves these bytes, in pieces; ``read`` counts what was taken."""
+
+    def __init__(self, content: bytes, status_code=200, piece=4):
+        super().__init__(status_code)
+        self.content, self.piece, self.read = content, piece, 0
+
+    def iter_content(self, chunk_size=1):
+        for at in range(0, len(self.content), self.piece):
+            piece = self.content[at:at + self.piece]
+            self.read += len(piece)
+            yield piece
 
 
 class FakeNet:

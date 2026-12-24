@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.1.9
+
+The Codex skill takes the x402 helper 1.1.9 (commit `e60afb563486`), unchanged: the
+paying code is the helper's at that commit, byte for byte.
+
+- **A paid call with no final answer now finds out what happened.** When the answer is
+  lost, or the agent answers with a server error or a 409, the helper asks the agent
+  what happened to that payment (`GET /payments/{txid}`, at an agent whose manifest names
+  `capabilities.paymentStatus`). You get the paid answer, the job, or the refund,
+  with no second payment. It asks for up to about ten minutes; then the record stays open
+  and the stop names the `retry-payment` command that asks again later.
+- **If the agent does not know the payment**, the helper presents the same payment
+  again first, while the quote is open, then goes on asking. It never makes a new one.
+- **A paid upload that does not finish is finished without paying again.** The stop names
+  one command, `retry-upload <record>`: it sends the same file to the place already paid
+  for, or gives the result of a file already stored. The same `upload` run again does so
+  too. Results say when the hosting ends (`hostedUntil`).
+- **A refund is taken in once.** A receipt an agent sends again is not offered again to a
+  wallet that already took it in, and one whose first answer was lost is still imported.
+- **Refunds still owed are on stdout** as `refund_links`, on an answer and on an error.
+- **A paid answer that came back exits 0**, also when a refund beside it still waits for
+  its `import-refund` command, which is named.
+- **SKILL.md** tells Codex to let the helper finish asking, to run `retry-payment` if a
+  call is cut off, to run the command a stop names (`retry-upload` among them), and to
+  report `refund_links`.
+- **The offline smoke** also runs `retry-upload` through the skill's command and checks
+  that the wallet is not asked to pay.
+
+Records left by 1.1.7 and 1.1.8 in `~/.x402/` are read by 1.1.9. Update with
+`git -C ~/.agents/skills/x402 pull --ff-only -q && ~/.agents/skills/x402/setup`.
+
 ## 1.1.8
 
 The Codex skill takes the x402 helper 1.1.8 (commit `8ba4419cf40e`), unchanged.

@@ -1,15 +1,15 @@
 {
   "repository": "https://github.com/Calgooon/x402",
-  "commit": "8ba4419cf40ee7d63074346ed5a0b91130b8db3b",
-  "version": "1.1.8",
+  "commit": "e60afb5634869fe2e89516508e6637d6e9d4603c",
+  "version": "1.1.9",
   "files": {
     "cli.py": {
       "from": "skills/x402/cli.py",
-      "sha256": "0fbb2b5bf980a96b17f8a2bc2e80ae3424397124dc18e7ec26bb1506e2fc3e80"
+      "sha256": "cfb044a32cd91cb4918495406de5754b42858dc0a4844e7e1bebabf218f38cbe"
     },
     "lib/CLAUDE.md": {
       "from": "skills/x402/lib/CLAUDE.md",
-      "sha256": "0d0e30005377246bf7d21c9b163b6be861731847b0c1a2130b88a12ee9b976b8"
+      "sha256": "032823ef3c18753f1aaeedae08b0ef6612066c4788399b3d20ba11e0b68ec343"
     },
     "lib/__init__.py": {
       "from": "skills/x402/lib/__init__.py",
@@ -25,7 +25,7 @@
     },
     "lib/channels.py": {
       "from": "skills/x402/lib/channels.py",
-      "sha256": "d45de1fccb7026ec94d8f613bac342cf4bb48001a6c9c3500573b3a1056f67b9"
+      "sha256": "b3ec266cfbaa68c666e527c78dc913a530ef2d7b87fdc33582cfb901931aa989"
     },
     "lib/handshake.py": {
       "from": "skills/x402/lib/handshake.py",
@@ -45,7 +45,11 @@
     },
     "lib/payment.py": {
       "from": "skills/x402/lib/payment.py",
-      "sha256": "6814ee96a0cd5d7edacb852384a9448c651486b96e52331b1893d8d678b90e31"
+      "sha256": "f2b1cafacbb093bb5c63f269e8487f02459cff926dc8ff23f6b79d23c9a39905"
+    },
+    "lib/payment_status.py": {
+      "from": "skills/x402/lib/payment_status.py",
+      "sha256": "3ea45bccedd2f6b82ec9c1dfd752b36266a131c680ed594989cbc08a59f1651e"
     },
     "lib/preflight.py": {
       "from": "skills/x402/lib/preflight.py",
@@ -53,7 +57,7 @@
     },
     "lib/refund.py": {
       "from": "skills/x402/lib/refund.py",
-      "sha256": "4f97a23dc2069c8060cbc55c0cf59729c206a4a3fb5b6cf03d494001058f82e3"
+      "sha256": "319534910256f919d031f168c8a6ae967c88a37efc4e35260e163c7b34e4d232"
     },
     "lib/registry.py": {
       "from": "skills/x402/lib/registry.py",
@@ -69,7 +73,7 @@
     },
     "lib/upload.py": {
       "from": "skills/x402/lib/upload.py",
-      "sha256": "e9b95d20f0b772861b117aaa2c16e0b148d863729b18bddac3fb8b1018a15d96"
+      "sha256": "262654255a022408fd281de954f37164126a6d94d7c0d2410bb0fe509aadaef3"
     },
     "requirements.txt": {
       "from": "skills/x402/requirements.txt",
@@ -77,11 +81,11 @@
     },
     "scripts/brc31_helpers.py": {
       "from": "skills/x402/scripts/brc31_helpers.py",
-      "sha256": "622397852f5734555a5446241de57dc75629792ae8912ce2dca51e66fb85f75c"
+      "sha256": "f534d8d24b1766b6a61be7758717095d3273da233cb8da18165eab180f549eea"
     },
     "upstream/CHANGELOG.md": {
       "from": "CHANGELOG.md",
-      "sha256": "f6a89ab5988232f24f8a87dcb9ba7893f7132f1dad3ddeb0d81abb503c522b2b"
+      "sha256": "2af06ba0287a51982ecbbb238e4aeb07cd154fbae0c0c366ca90caa075b6ef40"
     },
     "upstream/LICENSE": {
       "from": "LICENSE",
@@ -89,11 +93,11 @@
     },
     "upstream/README.md": {
       "from": "README.md",
-      "sha256": "79c55fe8ac70f95d653f29b058e98ac9f23e8491c76fca8b673668448c46b7f2"
+      "sha256": "46082857af1ec4e56083a85dcc671f765c3faf2267752d7d02bbd580efec3bc1"
     },
     "upstream/helper-SKILL.md": {
       "from": "skills/x402/SKILL.md",
-      "sha256": "da258b27cff832d00d9f2ea6010ffd0e1993b40bb2ba39e93c6558cba7138792"
+      "sha256": "34da2a12d70891f12b372e7a9028426bf3fcb0bb7a5fa5aace31072fecdebbf1"
     },
     "upstream/scripts/gen_services.py": {
       "from": "scripts/gen_services.py",
@@ -133,19 +137,27 @@
     },
     "upstream/tests/conftest.py": {
       "from": "tests/conftest.py",
-      "sha256": "338c70e911a84d28b5b8d3ee488d3c4566a5a16d634cbf2ef8f4eb57fe189a1a"
+      "sha256": "293d220cb66f0996b60bc6515d5646d95bfcc2abdf7b024c39f2c584402bb9d3"
     },
     "upstream/tests/money_prose_allowed.json": {
       "from": "tests/money_prose_allowed.json",
-      "sha256": "66e5fd85da198a39b11bd4282433844709458d496c0727360c7c6898c620ddb9"
+      "sha256": "44b2861b9b6dda949d165934d9c50c59aaf994ce099ba5c2d7b6678b48fe64f2"
     },
     "upstream/tests/multipart_vectors.json": {
       "from": "tests/multipart_vectors.json",
       "sha256": "57d76136333938d7bdca087eaefd40d4a433988984c12fb8772b3881b3b4a7cf"
     },
+    "upstream/tests/test_after_a_real_run.py": {
+      "from": "tests/test_after_a_real_run.py",
+      "sha256": "9a4b490c30e4c75f9e77eeeb3f9508300d73489dbd48de9f4a51482b3475bbc4"
+    },
     "upstream/tests/test_earlier_answer.py": {
       "from": "tests/test_earlier_answer.py",
-      "sha256": "20c6c230ec942a7e111c96dc82672f8dc7aaab44ab19cfecfbcf53c4c2f5d95f"
+      "sha256": "8111ed3068efb7e9372c839f428cccbf4af3c6465268cd80265425511462bab5"
+    },
+    "upstream/tests/test_every_ending.py": {
+      "from": "tests/test_every_ending.py",
+      "sha256": "bf90ffdd653653e66602c6835876c72affa867cc7f1531a483f1381eecacf39b"
     },
     "upstream/tests/test_found_payment.py": {
       "from": "tests/test_found_payment.py",
@@ -159,9 +171,13 @@
       "from": "tests/test_helper_gaps.py",
       "sha256": "129f865af431622d495a04f5637d38dbd5c1afa81eea29eb97acb0ff7ff2ab33"
     },
+    "upstream/tests/test_last_fold.py": {
+      "from": "tests/test_last_fold.py",
+      "sha256": "b50f3c3f45468aa5163895dbffedc0fa3dc2dacb9fbf6ca66130dc2bd8fead4d"
+    },
     "upstream/tests/test_money_prose_sites.py": {
       "from": "tests/test_money_prose_sites.py",
-      "sha256": "5a83f7daa13debe240336dcf27dedf4be85d3f72d1a24f432936337b7dd53a77"
+      "sha256": "b783cd66f6fbb05a6af7d8aca2427da56d76c6dff408c94845f72f9d439905ed"
     },
     "upstream/tests/test_money_sequences.py": {
       "from": "tests/test_money_sequences.py",
@@ -169,7 +185,7 @@
     },
     "upstream/tests/test_money_words.py": {
       "from": "tests/test_money_words.py",
-      "sha256": "a98ed9775974dc0842ccb4ff4b91e69f4511824fdf07005ae014acb08f3e8da2"
+      "sha256": "65be667618f4c7dab4a5d619149d61af9b3ee65c5b7a53e718e670fd707ce349"
     },
     "upstream/tests/test_multipart_forms.py": {
       "from": "tests/test_multipart_forms.py",
@@ -181,15 +197,27 @@
     },
     "upstream/tests/test_one_answer_folds.py": {
       "from": "tests/test_one_answer_folds.py",
-      "sha256": "56c16d378abaa29f9e9f6ec985cc14a1c235abb3a3a04dc52614c4f330e6fd12"
+      "sha256": "bd555b6916d541a2a17bfaef39078ca01dce2b988b5d5617316258ec34e08f71"
     },
     "upstream/tests/test_one_payment.py": {
       "from": "tests/test_one_payment.py",
       "sha256": "66a490fb99430bc3d942bdb9b0bd56b33e003a4de5e8161893d80c039c781ff2"
     },
+    "upstream/tests/test_paid_upload_unfinished.py": {
+      "from": "tests/test_paid_upload_unfinished.py",
+      "sha256": "a064fe49cd81c8215c025e57a991b8522b13f01b312ee31e51236cb823b77a8a"
+    },
     "upstream/tests/test_payment_retry.py": {
       "from": "tests/test_payment_retry.py",
-      "sha256": "c9f64293d33c299b4723f940a3436220cd4946d38a54eb14c81dafb6b38affbe"
+      "sha256": "ccaf70929628b85ddc4e3d1f00a8e450e132f77ad84b532fd7a06d4fd78405dc"
+    },
+    "upstream/tests/test_payment_status.py": {
+      "from": "tests/test_payment_status.py",
+      "sha256": "f783a2d8671221ccb9eee6d5db898066972665ae3aa547392ac8a0d7da48b11e"
+    },
+    "upstream/tests/test_payment_status_fold.py": {
+      "from": "tests/test_payment_status_fold.py",
+      "sha256": "df53177926d44327aaa122c4b5a64804797364fa04fb7f8b8e44c72ae3037653"
     },
     "upstream/tests/test_python_floor.py": {
       "from": "tests/test_python_floor.py",
@@ -199,13 +227,25 @@
       "from": "tests/test_quiet_warning.py",
       "sha256": "decad86812b421d7bd180e3c8ac96a2c44809e9d13e98328aa43235b6b3c610c"
     },
+    "upstream/tests/test_refund_identity.py": {
+      "from": "tests/test_refund_identity.py",
+      "sha256": "ec7a4b56657a45907989102d7ed0e59a9a766225edac32a9fd4512fd276f3664"
+    },
+    "upstream/tests/test_replayed_refund.py": {
+      "from": "tests/test_replayed_refund.py",
+      "sha256": "0d89679e69b6590bd53a9dc8dc56750cfcf447ffb73e86e9fe04d1607550bfa6"
+    },
     "upstream/tests/test_review_folds.py": {
       "from": "tests/test_review_folds.py",
-      "sha256": "fd64564df99283d5aa16c16cefecfb1ff3ec1e12908d40fe8c4b5698bb314515"
+      "sha256": "956b7106a82f4a61d53d3e1535f6d27b5c7ce4309459e43ad580ab64b9774d37"
     },
     "upstream/tests/test_reviewed_sequences.py": {
       "from": "tests/test_reviewed_sequences.py",
-      "sha256": "6af8fe98159b9065b9cfeade905ef2b3eeb8332d7d578336144859b559abb0ec"
+      "sha256": "4fc4bdbc598ccd21827e646db6674e1671bd3f47d0535cb5fa4f91733e7ca07a"
+    },
+    "upstream/tests/test_same_payment_first.py": {
+      "from": "tests/test_same_payment_first.py",
+      "sha256": "febf9fc6b878f65e8a14de0971878f560023319d7c64f36aed16a965c6723702"
     },
     "upstream/tests/test_session_identity.py": {
       "from": "tests/test_session_identity.py",
