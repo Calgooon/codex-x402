@@ -56,13 +56,17 @@ handshake. Check MetaNet Client with
 
 **Run every `pay`, `retry-payment`, `upload`, `retry-upload` and `execute-action` to its own
 end.** If `exec_command` takes `timeout_ms`, give 3000000 (about 50 minutes; without it, 10
-seconds). If not (Codex's default), a long command comes back STILL RUNNING ("Process running
-with session ID <n>"): poll that session (`write_stdin`, its `session_id`, no `chars`,
-`yield_time_ms` 300000) until "Process exited with code", and read every poll's output. **NEVER
-start the command again while it runs**; only one that ENDED without its answer is cut off. One
-that seems to hang is at work: `execute-action` waits only 30 seconds for the wallet; any other
-waits up to five minutes for the user to approve there, then for the agent (often a wait it asked
-for), and if no final answer comes it asks what happened for up to about ten minutes more.
+seconds). If not (Codex's default), a long command comes back STILL RUNNING, with a `session_id`
+("Process running with session ID <n>"): keep that id, and poll that session (`write_stdin`, its
+`session_id`, no `chars`, `yield_time_ms` 300000) until a result has an `exit_code` ("Process
+exited with code"). Print every result's `output` as it comes: the answer is given once. If
+`exec` says "Script running with cell ID", `wait` on that cell. **NEVER start the command again
+while it runs**; only one that ENDED without its answer is cut off. If Codex no longer knows the
+session and no exit code came, the command may still be running: do only what "Cut off" below
+says (`execute-action`: step 6, no txid). One that seems to hang is at work: `execute-action`
+waits only 30 seconds for the wallet; any other waits up to five minutes for the user to approve
+there, then for the agent (often a wait it asked for), and if no final answer comes it asks what
+happened for up to about ten minutes more.
 
 **Once a `pay` or `upload` has started, never run `pay` or `upload` again for that request on
 your own, however it ended (served, cut off, no output, a 401, any refusal).** Treat the
