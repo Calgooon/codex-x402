@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.1.10
+
+The Codex skill takes the x402 helper 1.1.10 (commit `023d10e32477`), unchanged: the
+paying code is the helper's at that commit, byte for byte.
+
+- **A command Codex cuts off keeps its answer within reach.** `pay` and `retry-payment`
+  close a payment's record only after the answer has been written. Cut off before that,
+  the record stays open: run the `retry-payment` command `pay` printed (or the same `pay`
+  again), and it goes on from that same payment and makes no new one. At an agent that
+  answers what happened to a payment, you get the copy of the answer it kept.
+- **A served call says it was served.** When the unused part of a payment comes back, as
+  from a call priced on usage, `payment.state` is `delivered` and the message says how
+  much: "The request was served, and 794 of the 889 sats paid came back as a refund".
+  `refunded` is kept for a request that was not served.
+- **An answer that cannot be written out is said plainly**, in two lines on stderr: that
+  it could not be written, and the one command that asks for it and pays nothing more.
+  The exit code is 1.
+- **A paid answer whose refund the wallet did not take in is saved with that refund**
+  until it has been written, and is given from the record. The refund stays saved, with
+  its `import-refund` command, until the wallet takes it in.
+- **SKILL.md is shorter.** It tells Codex how to read the outcome, what to run after a
+  cut-off (for an upload, `retry-upload` on the record under `~/.x402/closed/`), and to
+  run a command that asks again later, later. The rule never to pay again and the time
+  limit are each said once.
+- **The offline smoke** also runs a `pay` whose answer nobody reads, and checks the exit
+  code, the command named, the open record and the single payment.
+
+Records left by 1.1.7, 1.1.8 and 1.1.9 in `~/.x402/` are read by 1.1.10. Update with
+`git -C ~/.agents/skills/x402 pull --ff-only -q && ~/.agents/skills/x402/setup`.
+
 ## 1.1.9
 
 The Codex skill takes the x402 helper 1.1.9 (commit `e60afb563486`), unchanged: the

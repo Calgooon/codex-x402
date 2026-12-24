@@ -14,9 +14,12 @@ Steps, each a `python3 scripts/brc31_helpers.py ...` subprocess:
                     (skipped with --offline)
   identity          the stub wallet's key
   auth              an unpaid request: a signed 402, no createAction
-  pay               a paid request: a signed 200, exactly one createAction, record closed
+  pay               a paid request: a signed 200, said as served, exactly one createAction,
+                    record closed
   retry-upload      on that closed record, which is no upload's: refused in words, no
                     createAction
+  pay, unread       a paid request whose stdout nobody reads: exit 1, stderr names the
+                    `retry-payment` command, one createAction, the record still open
   refused           a paid request whose answer is lost, then refused by the door
                     (409: it took the first send): one createAction, the record KEPT
   pay again         the same request run again: no second createAction, the record kept
@@ -124,7 +127,8 @@ try:
     pay = (out or {}).get("payment") or {}
     closed = list((home / ".x402" / "closed").glob("*.json"))
     step("pay (one createAction)", rc == 0 and out["status"] == 200 and creates() - before == 1
-         and not records() and len(closed) == 1,
+         and not records() and len(closed) == 1 and pay.get("state") == "delivered"
+         and "request was served" in str(pay.get("message")),
          status=(out or {}).get("status"), createAction=creates() - before, state=pay.get("state"),
          closed=len(closed))
 
@@ -133,6 +137,23 @@ try:
     says = str((out or {}).get("message") or "")
     step("retry-upload refuses a record that is no upload's", rc != 0 and "is not an upload's" in says
          and creates() == before, createAction=creates() - before, exit=rc)
+
+    before = creates()  # an answer that cannot be written is not counted as given
+    reader, writer = os.pipe()
+    os.close(reader)
+    p = subprocess.run([sys.executable, str(HELPER), "pay", "POST", f"{door}/paid", '{"q":5}'],
+                       env=env, stdout=writer, stderr=subprocess.PIPE, text=True, timeout=600)
+    os.close(writer)
+    kept = records()
+    said = p.stderr.strip().splitlines()[-2:] or [""]
+    names = len(kept) == 1 and f"retry-payment {kept[0]}" in said[-1]
+    step("pay whose answer nobody reads keeps its record", p.returncode == 1
+         and creates() - before == 1 and names
+         and said[0].startswith("The answer could not be written out"),
+         createAction=creates() - before, exit=p.returncode, open=len(kept),
+         names_command=names, says=said[0])
+    for p in kept:  # set aside: the next step counts its own record
+        p.rename(p.with_suffix(".seen"))
 
     before = creates()
     urllib.request.urlopen(f"http://127.0.0.1:{CONTROL}/_arm").read()

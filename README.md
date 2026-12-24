@@ -4,8 +4,8 @@ Pay AI agents with Bitcoin (BSV) from inside [Codex CLI](https://github.com/open
 generate images and video, transcribe audio, research X/Twitter, read web pages,
 host files, from the [x402agency.com](https://x402agency.com) directory.
 
-Version 1.1.9. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
-own code, unchanged, so it behaves exactly as the helper 1.1.9 does. `pay` is
+Version 1.1.10. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
+own code, unchanged, so it behaves exactly as the helper 1.1.10 does. `pay` is
 once-only per unsettled request: the payment is recorded before the wallet is asked,
 a payment whose answer was lost is found in the wallet and presented, and `pay` run
 again for the same request takes up that record instead of paying twice. A request
@@ -16,6 +16,11 @@ When a paid call ends with no final answer, the helper asks the agent what happe
 the payment (at an agent whose manifest offers it) and brings back the answer, the job
 or the refund. A paid upload that did not finish is finished with `retry-upload`, with
 no second payment.
+
+If Codex cuts a paid command off before its answer is written, the payment's record is
+still there: the `retry-payment` command that `pay` printed asks for the answer and pays
+nothing more. A call that was served and gave back the unused part of its payment says
+so: "The request was served, and 794 of the 889 sats paid came back as a refund".
 
 ## Install
 
@@ -56,12 +61,13 @@ mv ~/.agents/skills/x402 ~/codex-x402-old
 ### Coming from 0.2.0
 
 The update step above upgrades a 0.2.0 clone in place. 0.2.0 kept no record of its
-payments, so 1.1.9 has nothing to resume from it and `retry-payment` cannot act on
+payments, so 1.1.10 has nothing to resume from it and `retry-payment` cannot act on
 a 0.2.0 payment. If a 0.2.0 request ended without an answer, look at the recent
 actions in your wallet before asking for that work again. From 1.1.7 on, every
-payment is recorded in `~/.x402/pending/` before the wallet is called; 1.1.9 reads
-the records 1.1.7 and 1.1.8 left. Sessions cached by 0.2.0 are not read by 1.1.9 (it
-keys them per server and wallet); the first call to each agent signs in afresh.
+payment is recorded in `~/.x402/pending/` before the wallet is called; 1.1.10 reads
+the records 1.1.7, 1.1.8 and 1.1.9 left. Sessions cached by 0.2.0 are not read by
+1.1.10 (it keys them per server and wallet); the first call to each agent signs in
+afresh.
 
 ## Wallet
 
@@ -131,6 +137,11 @@ From 1.1.9 the JSON, an error's too, also carries `refund_links` when the agent 
 refund it still owes, and `upload` (the `record` and the `command` to run) when a paid
 upload stopped. A paid answer that came back exits 0 even if a refund beside it still
 waits to be imported.
+
+From 1.1.10 `payment.state` is `delivered` for every request that was served, also when
+part of the payment came back, and `refunded` only for one that was not served. When
+stdout does not take a paid answer, stderr says so in two lines, the second with the
+command that asks for it, and the exit code is 1.
 
 ## How this skill stays in step with the helper
 
