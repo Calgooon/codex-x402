@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.1.11
+
+The Codex skill takes the x402 helper 1.1.11 (commit `3b088d391af3`), unchanged: the
+paying code is the helper's at that commit, byte for byte.
+
+- **A wait the agent asks for is kept.** When a signed answer to a payment asks for a
+  wait, the helper waits that long before it presents the same payment again, while the
+  payment can still be presented at the end of it; otherwise it goes on as if no wait had
+  been asked.
+- **An upload Codex cuts off goes on from its payment.** The place the payment bought is
+  in the payment's record as soon as the paid answer is in hand. `retry-upload` on that
+  record sends the file there, or gives the result of a file already stored, and never pays.
+- **Two refunds with one answer are each offered to the wallet.** One the wallet does not
+  take is saved with its own `import-refund` command. `import-refund` names each refund it
+  took (`txid`, `also_taken_in`).
+- **A transaction that was sent is named.** When the result of `execute-action` cannot be
+  written out, stderr says that the transaction WAS SENT, its txid, and not to execute the
+  action again; under `noSend`, that it was MADE AND NOT SENT. The exit code is 1.
+- **Plainer words.** `retry-payment` on a saved refund's file names the command that takes
+  it, and a refund link in a stop's message is said whole.
+- **SKILL.md** tells Codex to let a quiet command run to its own end, to give
+  `execute-action` the long time limit too and never to repeat one that was sent, to finish
+  a cut-off upload with `retry-upload` on `<txid>.json`, and to run each `import-refund`
+  command once.
+- **The offline smoke** also runs an `execute-action` whose result nobody reads, against
+  the stub wallet, and checks the exit code, the txid named and the single action.
+
+Records left by 1.1.7 to 1.1.10 in `~/.x402/` are read by 1.1.11. Update with
+`git -C ~/.agents/skills/x402 pull --ff-only -q && ~/.agents/skills/x402/setup`.
+
 ## 1.1.10
 
 The Codex skill takes the x402 helper 1.1.10 (commit `023d10e32477`), unchanged: the

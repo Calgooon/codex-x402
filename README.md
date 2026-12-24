@@ -4,8 +4,8 @@ Pay AI agents with Bitcoin (BSV) from inside [Codex CLI](https://github.com/open
 generate images and video, transcribe audio, research X/Twitter, read web pages,
 host files, from the [x402agency.com](https://x402agency.com) directory.
 
-Version 1.1.10. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
-own code, unchanged, so it behaves exactly as the helper 1.1.10 does. `pay` is
+Version 1.1.11. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
+own code, unchanged, so it behaves exactly as the helper 1.1.11 does. `pay` is
 once-only per unsettled request: the payment is recorded before the wallet is asked,
 a payment whose answer was lost is found in the wallet and presented, and `pay` run
 again for the same request takes up that record instead of paying twice. A request
@@ -19,8 +19,10 @@ no second payment.
 
 If Codex cuts a paid command off before its answer is written, the payment's record is
 still there: the `retry-payment` command that `pay` printed asks for the answer and pays
-nothing more. A call that was served and gave back the unused part of its payment says
-so: "The request was served, and 794 of the 889 sats paid came back as a refund".
+nothing more. An upload's place is in its record as soon as the paid answer is in hand, and
+`retry-upload` sends the file there. A call that was served and gave back the unused part
+of its payment says so: "The request was served, and 794 of the 889 sats paid came back as
+a refund".
 
 ## Install
 
@@ -61,12 +63,12 @@ mv ~/.agents/skills/x402 ~/codex-x402-old
 ### Coming from 0.2.0
 
 The update step above upgrades a 0.2.0 clone in place. 0.2.0 kept no record of its
-payments, so 1.1.10 has nothing to resume from it and `retry-payment` cannot act on
+payments, so 1.1.11 has nothing to resume from it and `retry-payment` cannot act on
 a 0.2.0 payment. If a 0.2.0 request ended without an answer, look at the recent
 actions in your wallet before asking for that work again. From 1.1.7 on, every
-payment is recorded in `~/.x402/pending/` before the wallet is called; 1.1.10 reads
-the records 1.1.7, 1.1.8 and 1.1.9 left. Sessions cached by 0.2.0 are not read by
-1.1.10 (it keys them per server and wallet); the first call to each agent signs in
+payment is recorded in `~/.x402/pending/` before the wallet is called; 1.1.11 reads
+the records 1.1.7 to 1.1.10 left. Sessions cached by 0.2.0 are not read by
+1.1.11 (it keys them per server and wallet); the first call to each agent signs in
 afresh.
 
 ## Wallet
@@ -86,7 +88,8 @@ outside the workspace by default, so approve the skill's commands when Codex ask
 run them outside the sandbox. If a payment record cannot be written, no payment is
 made.
 
-A paid call can take minutes (the wallet's approval, a video, a long chat answer, and up
+A paid call can take minutes (the wallet's approval, a video, a long chat answer, a wait the
+agent asked for and the helper keeps while the payment can still be presented after it, and up
 to about ten minutes of asking the agent what happened when no final answer came). The
 skill tells Codex to give `pay` a long timeout, and after a call that was cut off to run
 the `retry-payment` command `pay` printed first, which presents the same payment again
@@ -147,6 +150,12 @@ is only for a request that was not served.
 
 When stdout does not take a paid answer, stderr says so in two lines, the second with the
 command that asks for it, and the exit code is 1.
+
+From 1.1.11, when stdout does not take the result of `execute-action`, stderr says that the
+transaction WAS SENT, its txid, and not to execute the action again (under `noSend`: MADE
+AND NOT SENT); the exit code is 1. `import-refund` on a record that holds two refunds names
+each one the wallet took in (`txid`, `also_taken_in`), and when it took one of them the
+message says which.
 
 ## How this skill stays in step with the helper
 

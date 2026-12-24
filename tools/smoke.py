@@ -20,6 +20,8 @@ Steps, each a `python3 scripts/brc31_helpers.py ...` subprocess:
                     createAction
   pay, unread       a paid request whose stdout nobody reads: exit 1, stderr names the
                     `retry-payment` command, one createAction, the record still open
+  execute, unread   an `execute-action` whose stdout nobody reads: exit 1, stderr says the
+                    transaction WAS SENT, its txid, and not to execute it again, one createAction
   refused           a paid request whose answer is lost, then refused by the door
                     (409: it took the first send): one createAction, the record KEPT
   pay again         the same request run again: no second createAction, the record kept
@@ -93,6 +95,17 @@ def helper(*args):
     return p.returncode, out, p.stdout, p.stderr
 
 
+def unread(*args):
+    """The command with a stdout nobody reads."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        return subprocess.run([sys.executable, str(HELPER), *args], env=env, stdout=writer,
+                              stderr=subprocess.PIPE, text=True, timeout=600)
+    finally:
+        os.close(writer)
+
+
 def records():
     return sorted(pending.glob("*.json")) if pending.exists() else []
 
@@ -139,11 +152,7 @@ try:
          and creates() == before, createAction=creates() - before, exit=rc)
 
     before = creates()  # an answer that cannot be written is not counted as given
-    reader, writer = os.pipe()
-    os.close(reader)
-    p = subprocess.run([sys.executable, str(HELPER), "pay", "POST", f"{door}/paid", '{"q":5}'],
-                       env=env, stdout=writer, stderr=subprocess.PIPE, text=True, timeout=600)
-    os.close(writer)
+    p = unread("pay", "POST", f"{door}/paid", '{"q":5}')
     kept = records()
     said = p.stderr.strip().splitlines()[-2:] or [""]
     names = len(kept) == 1 and f"retry-payment {kept[0]}" in said[-1]
@@ -154,6 +163,16 @@ try:
          names_command=names, says=said[0])
     for p in kept:  # set aside: the next step counts its own record
         p.rename(p.with_suffix(".seen"))
+
+    before = creates()  # the stub wallet makes it; nothing is broadcast
+    p = unread("execute-action", json.dumps({"description": "smoke", "outputs": [
+        {"satoshis": 1, "lockingScript": "51", "outputDescription": "smoke"}]}))
+    sent = wallet("listActions", {"limit": 1000})["actions"][-1]["txid"]
+    step("execute-action whose result nobody reads names the sent transaction",
+         p.returncode == 1 and creates() - before == 1 and f"WAS SENT: txid {sent}" in p.stderr
+         and "do not execute this action again" in p.stderr.lower(),
+         createAction=creates() - before, exit=p.returncode,
+         says=(p.stderr.strip().splitlines() or [""])[-1][:300])
 
     before = creates()
     urllib.request.urlopen(f"http://127.0.0.1:{CONTROL}/_arm").read()
