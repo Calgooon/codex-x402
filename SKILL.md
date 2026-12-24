@@ -14,8 +14,8 @@ description: >
 
 ## x402: BSV micropayment client for Codex
 
-Version 1.1.10. The commands below run the x402 helper's own code, carried
-unchanged from the helper 1.1.10 (commit `023d10e32477`).
+Version 1.1.11. The commands below run the x402 helper's own code, carried
+unchanged from the helper 1.1.11 (commit `3b088d391af3`).
 
 ### Resolve the helper first
 
@@ -55,9 +55,10 @@ handshake. Check MetaNet Client with
 ### Paid calls: the time limit, and never pay again
 
 Codex stops a command after 10 seconds unless it is given a longer timeout. **Run
-every `pay`, `retry-payment`, `upload` and `retry-upload` with `timeout_ms` of
-1000000 (about 16 minutes)** and let it run: the helper waits up to five minutes for
-the user to approve in the wallet, then for the agent's work, and if no final answer
+every `pay`, `retry-payment`, `upload`, `retry-upload` and `execute-action` with
+`timeout_ms` of 1000000 (about 16 minutes)** and let it run to its own end. One that
+seems to hang is at work: it waits up to five minutes for the user to approve in the
+wallet, then for the agent (often a wait the agent asked for), and if no final answer
 comes it asks the agent what happened for up to about ten minutes more.
 
 **Once a `pay` or `upload` has started, never run `pay` or `upload` again for that
@@ -71,12 +72,10 @@ decides that. Instead:
   recorded. Run the command the helper named; it asks for the answer and pays
   nothing more. `pay` and `upload` print it before the wallet is asked (`Paying
   <amount> to <host>: the record is <path>; if this command is stopped, finish it
-  with: <command>`). A served `pay`'s record stays open until its answer has been
-  written. An upload's moves to `~/.x402/closed/` once the payment is answered:
-  `retry-payment` then says so, and you run `retry-upload` on the `closed/` path it
-  names. A `retry-payment` or `retry-upload` that was cut off: run it again. If
-  nothing was printed, `ls -t ~/.x402/pending/` lists the newest record first (a
-  `refund-<txid>.json` is a refund, not a payment).
+  with: <command>`). For an upload, then also run `retry-upload
+  ~/.x402/pending/<txid>.json` with the txid `retry-payment` names (it looks under
+  `closed/` too): it sends the file. A cut-off `retry-payment` or `retry-upload`: run
+  it again. If nothing was printed, `ls -t ~/.x402/pending/` lists the newest first.
 - **Stopped with a message:** run the command it names (`retry-payment`,
   `retry-upload`, `import-refund` or an `auth GET`), or do what its next-step
   sentence says, and report that sentence, the txid and the record's path to the
@@ -87,11 +86,10 @@ decides that. Instead:
 ### Commands
 
 Results are on stdout: the JSON (an error too, as `{"error", "message"}`), and
-nothing else. What the helper says while it works (what the wallet and the
-service told it, what it did) is on stderr, one message a line; a service's own
-words are always in quotes there. When a command stops with an error, its
-sentence, what to do next included, is the JSON `message` on stdout, and may not
-also be on stderr. Read both.
+nothing else. What the helper says while it works is on stderr, one message a
+line; a service's own words are always in quotes there. When a command stops with
+an error, its sentence, what to do next included, is the JSON `message` on stdout,
+and may not also be on stderr. Read both.
 
 | Command | Purpose |
 |:--------|:--------|
@@ -100,7 +98,7 @@ also be on stderr. Read both.
 | `"$PY" "$HELPER" auth <METHOD> <name_or_url> [body]` | Authenticated request, no payment |
 | `"$PY" "$HELPER" pay <METHOD> <name_or_url> [body] [--pay-again]` | Authenticated and paid request (handles the 402); takes up an open record of the same request instead of paying twice |
 | `"$PY" "$HELPER" retry-payment <record> [--sign-multipart off\|on\|auto]` | Present a recorded payment again, or one the wallet made after its answer was lost, or ask the agent what happened to it; never a new one |
-| `"$PY" "$HELPER" import-refund <record>` | Import a saved refund the wallet did not take |
+| `"$PY" "$HELPER" import-refund <record>` | Import a saved refund the wallet did not take (or two: `txid`, `also_taken_in`) |
 | `"$PY" "$HELPER" upload <file> [name_or_url] [retention_min] [--public-base URL]` | Pay for and upload a file (UHRP), return its public URL |
 | `"$PY" "$HELPER" retry-upload <record>` | Send a paid upload's file again to the place its payment bought, or give a stored file's result; never pays |
 | `"$PY" "$HELPER" identity` | The wallet's identity key |
@@ -133,10 +131,13 @@ minutes; full `https://` URLs work and bypass it.
      call the purchase refunded.
    - `refunded`: the request was not served and the payment came back.
    - `presenting` with a `refund` whose `accepted` is false: the wallet did not take
-     the refund. Run the `import-refund` command it names, also when the exit code is
-     0 (the paid answer came with it: the message says the request was served).
+     the refund. Run each `import-refund` command it names (there can be two) once, also
+     when the exit code is 0 (the message says the request was served).
 6. **Action.** If `pay` returns `pending_action` (the 1Sat agent), show its
-   costs and ask the user before `execute-action`. Never broadcast on your own.
+   costs and ask the user before `execute-action`. Never broadcast on your own. If
+   stderr says "the transaction WAS SENT", it is done, whatever the exit code: tell the
+   user the txid and never rerun it ("MADE AND NOT SENT": made, not broadcast). If
+   it ended with no txid, ask the user to look in the wallet before any other run.
 7. **Async jobs.** Poll `GET <agent>/status/<id>` with `auth` (or `pay`), never
    with plain `curl`: both import a deferred refund a door serves once.
 
@@ -150,16 +151,14 @@ minutes; full `https://` URLs work and bypass it.
   every few seconds while the quote is open, and when it appears presents that
   same payment, once. If the quote ends first, it says what the wallet listed and
   when, why it did not present it, and what to do.
-- The helper reports what the wallet and the service told it; it does not see the
-  network, so it never says where the coins are.
 - `pay` run again for the same request (the same agent, method, path, query and
   body; for `upload`, the same file) answers the earlier record in one of four
-  ways: it RESUMES one whose quote is open or whose answer is saved in it (no new payment); it WAITS when the
-  wallet's earlier call got no answer and the quote ended less than 15 minutes
-  ago (tell the user to reject any approval for this request in the wallet, and
-  wait until the time it names); it STOPS with a sentence when the earlier
-  record holds or may hold a payment it can no longer present (the record goes to
-  the agent's operator; tell the user); otherwise it goes on and pays.
+  ways: it RESUMES one whose quote is open or whose answer is saved in it (no new
+  payment); it WAITS when the wallet's earlier call got no answer and the quote ended
+  less than 15 minutes ago (tell the user to reject any approval for this request in
+  the wallet, and wait until the time it names); it STOPS with a sentence when the
+  earlier record holds or may hold a payment it can no longer present (the record goes
+  to the agent's operator; tell the user); otherwise it goes on and pays.
 - No final answer (none, a 5xx, a 409, or an `ERR_QUOTE_EXPIRED` to a payment
   presented before): at an agent whose manifest names `capabilities.paymentStatus`
   the helper asks what happened to the payment and acts on it: it returns the paid
@@ -169,11 +168,10 @@ minutes; full `https://` URLs work and bypass it.
   status or owed route it names.
 - 408, 429, and a 503 that is `retryable: true` or names
   `ERR_PAYMENT_UNAVAILABLE` or `ERR_HEADER_SERVICE_UNAVAILABLE` are handled by
-  the helper: it presents the same payment again after `Retry-After`
-  (`retryable` on any other status is not read). A 202 is polled while the window
-  is open. Any other 4xx (400 `ERR_PAYMENT_INVALID` among them: a refusal that is
-  the payer's to correct) or a redirect stops with the record kept and the
-  door's code named: show the user the door's reason and the txid.
+  the helper: it presents the same payment again after `Retry-After`. A 202 is
+  polled while the window is open. Any other 4xx (400 `ERR_PAYMENT_INVALID` among
+  them: a refusal that is the payer's to correct) or a redirect stops with the
+  record kept and the door's code named: show the user the door's reason and the txid.
 - Only one run presents a payment at a time: a second says another run holds it
   and does nothing.
 - `pay` lists, before it pays, any other request's record `retry-payment` can

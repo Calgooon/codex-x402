@@ -25,6 +25,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
 import re
 import time
 from pathlib import Path
@@ -90,8 +91,9 @@ STATUS_ANSWERS = (
      "closed as a paid job acceptance closes (`delivered`); if the wallet does not take a "
      "refund in, kept open with an `import-refund` command"),
     ("`unconfirmed`",
-     "Presents the SAME payment again while the quote is open, then asks again. After the "
-     "quote, with an `owed_url`: asks that link once (not the route again); a refund paid "
+     "Presents the SAME payment again while the quote is open and after any wait the door asked "
+     "for (below), then asks again. After the quote, with an `owed_url`: asks that link once "
+     "(not the route again); a refund paid "
      "there is imported",
      "closed if that send is answered, or as `refunded` when the owed link's refund is "
      "imported; kept open otherwise, the stop naming the link"),
@@ -111,8 +113,9 @@ STATUS_ANSWERS = (
      "Says the door did not credit this payment and took nothing; `pay` makes a new payment",
      "closed as `not-credited`"),
     ("404 whose signed body says `state: \"not_known\"`",
-     "Presents the SAME payment again first, once in a run, while the quote is open; then asks "
-     "again each minute within the bounds. If the door still does not know it, the stop names "
+     "Presents the SAME payment again first, once in a run, while the quote is open and after any "
+     "wait the door asked for (below); then asks again each minute within the bounds. If the "
+     "door still does not know it, the stop names "
      "the operator and the `retry-payment` command that asks again later. Never leads to a new "
      "payment",
      "kept"),
@@ -222,10 +225,19 @@ class _Budget:
 
     def wait(self, seconds: float) -> bool:
         seconds = min(max(BOUNDS.shortest_wait, seconds), BOUNDS.longest_wait)
+        return self._sleep(seconds, "status_wait", (self.asked, BOUNDS.questions, round(seconds)))
+
+    def wait_to_present(self, seconds: float) -> bool:
+        """The time a door asked for before the payment is presented again
+        (``payment._keep_wait``): within the quote too, else False and nothing waited."""
+        seconds = min(seconds, BOUNDS.longest_wait)
+        return (time.time() + seconds < self.record["expires_at"]
+                and self._sleep(seconds, "asked_wait", math.ceil(seconds)))
+
+    def _sleep(self, seconds: float, form: str, x) -> bool:
         if time.time() + seconds - self.started >= BOUNDS.seconds:
             return False
-        say("{}.", words(HELPER, "status_wait", (self.asked, BOUNDS.questions, round(seconds)),
-                         h=_h(self.record)))
+        say("{}.", words(HELPER, form, x, h=_h(self.record)))
         time.sleep(seconds)
         return True
 
@@ -303,10 +315,11 @@ def _take_refund(record: dict, path: Path, said: _Said, refund, answered=None,
         failure = words(payment.WALLET, "refund_refused", time.time(), cap=False)
     except Exception as exc:
         failure = words(HELPER, "refund_failed", own(type(exc).__name__), cap=False)
-    record["response"] = {"status": said.status, "headers": dict(said.response.headers),
-                          "body": base64.b64encode(said.response.content).decode("ascii")}
+    record["response"] = payment._saved_answer(said.response)
     if answered is not None:
         payment._ungiven(record, path, answered, how)
+    elif how is not None:                   # served, no copy kept: a plain `pay` stops on it
+        record["state"] = payment.SERVED_UNKEPT
     try:
         payment._save_pending(record, path)
     except OSError as exc:
@@ -460,8 +473,8 @@ def settle(record: dict, path: Path):
             if state != "not_known":
                 raise _open_stop(record, path, said, budget, "status_unread")
             not_known += 1
-            if not_known == 1:                  # the same payment first, before any wait
-                presented = payment._present_again(record, path)
+            if not_known == 1:                  # the same payment first, before any question
+                presented = payment._present_again(record, path, budget.wait_to_present)
                 if presented is not None:
                     return presented
             if not budget.wait(BOUNDS.not_known_wait):
@@ -484,7 +497,7 @@ def settle(record: dict, path: Path):
             return _job(record, path, said, budget)
         if state == "unconfirmed":
             if said.body.get("present_again") is True and payment._window_open(record):
-                presented = payment._present_again(record, path)
+                presented = payment._present_again(record, path, budget.wait_to_present)
                 if presented is not None:
                     return presented
             elif not payment._window_open(record) and "owed_url" in said.body:
@@ -588,15 +601,18 @@ def _refund_fields(record: dict, path: Path, said: _Said, budget: _Budget, answe
     imported.  One the paid answer's own body carries too (the same refund txid) is
     left to that body, which imports it as any paid answer's refund: once.  ``answered``:
     the answer handed over (None: there is none), and ``how`` it was got."""
-    result = None
+    result, parsed = None, _json(answered) if answered is not None else None
     if isinstance(said.body.get("refund_owed"), dict):
         _keep_routes(record, said.body["refund_owed"])      # on disk before it is asked
+    payment._in_hand(record, path, parsed, said.response, answered)
     if "refund" in said.body:
         refund = receipt(said.body["refund"])
         if refund is None:
             return None, _open_stop(record, path, said, budget, "status_unread")
         if _refund_txid(answered) != refund.txid:
             result = _take_refund(record, path, said, refund, answered, how)
+            if not _waiting(result):        # taken in: the answer's own may still wait
+                payment._in_hand(record, path, parsed, answered)
     if "refund_owed" in said.body:
         owed = said.body["refund_owed"]
         link = door_link(record, owed.get("owed_url")) if isinstance(owed, dict) else None
@@ -696,7 +712,6 @@ def _finish(record: dict, path: Path, said: _Said, response, refund,
     copy, or (a job) by asking the door."""
     _note(record, said, final=said)
     payment._keep_door_routes(record, _json(response))
-    payment._keep_slot(record, _json(response))
     return _hand_over(record, path, response, refund, how)
 
 
@@ -722,9 +737,24 @@ def _hand_over(record: dict, path: Path, response, refund, how: str | None):
     if refund is not None:
         response.refund_result = refund
     if _waiting(refund):
+        # On disk before the wallet is asked again, with the links the final word names.
         payment._save_or_name(record, path)
-        payment._state(response, record, path, fmt("{}; {}", words(HELPER, "served"),
-                                                   own(refund["error"])))
+        # The answer's own receipt, when it is another one, is offered now too; one the
+        # wallet does not take in is saved in a file of its own, with its command.
+        from lib.refund import import_served_refund
+        other = (import_served_refund(response)
+                 if refund.get("txid") != _refund_txid(response) else None)
+        # Given when the call returns, outside ``handing_over``.
+        more = not payment._waits(record) and record.pop("ungiven", None) is not None
+        if other is not None and other["accepted"]:
+            payment._came_back(record, other["txid"], other["satoshis"], in_answer=True)
+            more = True
+        if more:
+            payment._save_or_name(record, path)
+        said = fmt("{}; {}", payment._served_words(record), own(refund["error"]))
+        if _waiting(other):
+            said = fmt("{}. {}. {}", said, _import_line(refund), _import_line(other))
+        payment._state(response, record, path, said)
         payment._say_recovered(response, how)
         return response
     if refund is not None and refund.get("accepted"):
