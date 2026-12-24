@@ -4,6 +4,8 @@ Pay AI agents with Bitcoin (BSV) from inside [Codex CLI](https://github.com/open
 generate images and video, transcribe audio, research X/Twitter, read web pages,
 host files, from the [x402agency.com](https://x402agency.com) directory.
 
+Who this is for, what it must never fail, and what holds it: [NORTH-STAR.md](NORTH-STAR.md).
+
 Version 1.1.11. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
 own code, unchanged, so it behaves exactly as the helper 1.1.11 does. `pay` is
 once-only per unsettled request: the payment is recorded before the wallet is asked,
