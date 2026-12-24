@@ -20,12 +20,16 @@ paying code is the helper's at that commit, byte for byte.
   action again; under `noSend`, that it was MADE AND NOT SENT. The exit code is 1.
 - **Plainer words.** `retry-payment` on a saved refund's file names the command that takes
   it, and a refund link in a stop's message is said whole.
-- **SKILL.md** tells Codex to let a quiet command run to its own end, to give
-  `execute-action` the long time limit too and never to repeat one that was sent, to finish
-  a cut-off upload with `retry-upload` on `<txid>.json`, and to run each `import-refund`
-  command once.
+- **SKILL.md** tells Codex to let a quiet command run to its own end, to finish a cut-off
+  upload with `retry-upload` on `<txid>.json`, and to run each `import-refund` command once.
+- **A paid command has the time it needs.** Codex gives it 50 minutes, longer than the
+  helper's own longest run.
+- **An `execute-action` is repeated only by your decision.** One that ended with no txid
+  is treated as possibly sent, and you are asked to check the wallet first.
+- **A cut-off upload's record is found** when nothing was printed: under
+  `~/.x402/pending/`, then `~/.x402/closed/`.
 - **The offline smoke** also runs an `execute-action` whose result nobody reads, against
-  the stub wallet, and checks the exit code, the txid named and the single action.
+  the stub wallet, and checks the exit code, both lines, the txid and the single action.
 
 Records left by 1.1.7 to 1.1.10 in `~/.x402/` are read by 1.1.11. Update with
 `git -C ~/.agents/skills/x402 pull --ff-only -q && ~/.agents/skills/x402/setup`.
