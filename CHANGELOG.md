@@ -23,7 +23,7 @@ paying code is the helper's at that commit, byte for byte.
 - **SKILL.md** tells Codex to let a quiet command run to its own end, to finish a cut-off
   upload with `retry-upload` on `<txid>.json`, and to run each `import-refund` command once.
 - **A paid command has the time it needs.** Where Codex sets a time limit, it is 50 minutes,
-  longer than the helper's own longest run; where Codex hands the command back still
+  enough for the helper's long waits; where Codex hands the command back still
   running, it polls that session to the end and never starts the command again.
 - **An `execute-action` is repeated only by your decision.** One that ended with no txid
   is treated as possibly sent, and you are asked to check the wallet first.
