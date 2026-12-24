@@ -18,6 +18,8 @@ Usage:
   brc31_helpers.py import-refund <saved-file>      Import a saved refund without resending
   brc31_helpers.py upload <file> [server] [retention_min] [--public-base URL] [--pay-again]
                                                    UHRP file upload (pay /upload + PUT + public URL)
+  brc31_helpers.py retry-upload <saved-file>       Send a paid upload's file again to the place its
+                                                   payment bought, or give its result; never pays
   brc31_helpers.py execute-action <json>           Execute a pending action template (broadcasts tx)
 """
 import sys
@@ -49,7 +51,7 @@ from lib.handshake import do_handshake, get_or_create_session
 from lib.auth_request import authenticated_request
 from lib.payment import paid_request, retry_payment, import_refund
 from lib.metanet import get_identity_key
-from lib.upload import do_upload, DEFAULT_RETENTION_MINUTES, DEFAULT_STORAGE_SERVER
+from lib.upload import do_upload, given, retry_upload, stop_fields, DEFAULT_RETENTION_MINUTES, DEFAULT_STORAGE_SERVER
 from lib import registry
 from lib.channels import data, install, own, say
 
@@ -195,6 +197,8 @@ def main():
             result["refund"] = resp.refund_result
         if hasattr(resp, "payment_state"):
             result["payment"] = resp.payment_state
+        if getattr(resp, "refund_links", None):
+            result["refund_links"] = resp.refund_links
         if resp.signature_verdict != "signed":
             data(result)
             sys.exit(1)
@@ -225,8 +229,10 @@ def main():
         except Exception:
             pass
         data(result)
-        if "refund" in result and not result["refund"].get("accepted"):
-            # A refund the wallet did not take is saved; its import-refund command is printed.
+        from lib.payment import answer_held
+        if result.get("refund", {}).get("accepted") is False and not answer_held(resp):
+            # A refund the wallet did not take is saved; its import-refund command is
+            # printed.  Beside an answer returned the exit is 0: a retry would buy it again.
             sys.exit(1)
 
     elif cmd == "upload":
@@ -249,6 +255,12 @@ def main():
         result = do_upload(file_path, server, retention_minutes=retention, public_base=public_base,
                            pay_again=pay_again)
         data(result)
+        given(result)
+
+    elif cmd == "retry-upload":
+        result = retry_upload(sys.argv[2])
+        data(result)
+        given(result)
 
     elif cmd == "execute-action":
         action_json = sys.argv[2]
@@ -273,7 +285,7 @@ def main():
         sys.exit(1)
 
 
-if __name__ == "__main__":
+def run():
     try:
         main()
     except SystemExit:
@@ -282,5 +294,10 @@ if __name__ == "__main__":
         # Emit a clean JSON error instead of a raw traceback so callers
         # (the /x402 skill) can always parse stdout. Common cases: wallet
         # not running, wallet approval timeout, network errors.
-        data({"error": type(e).__name__, "message": str(e)})
+        error = {"error": type(e).__name__, "message": str(e)}
+        data({**error, **stop_fields(e)})
         sys.exit(1)
+
+
+if __name__ == "__main__":
+    run()

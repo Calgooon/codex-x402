@@ -18,7 +18,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "x402"
-FILES = [SKILL / "lib" / "payment.py", SKILL / "lib" / "upload.py", SKILL / "lib" / "refund.py",
+FILES = [SKILL / "lib" / "payment.py", SKILL / "lib" / "payment_status.py",
+         SKILL / "lib" / "upload.py", SKILL / "lib" / "refund.py",
          SKILL / "cli.py", *sorted((SKILL / "scripts").glob("*.py"))]
 MONEY = re.compile(r"(?i)\b(pay|paid|paying|pays|payments?|coins?|sats|refunds?|refunded|money|"
                    r"operators?|operator's|sent|deliver\w*|held|lost|funds?|balances?|charged|credited|"
@@ -92,7 +93,7 @@ def test_the_scan_knows_the_words_a_money_sentence_can_hide_behind(sentence):
     and its kin fail it."""
     path = SKILL / "lib" / "upload.py"
     source = path.read_text()
-    site = 'return fmt("{}. {} Record: {}."'
+    site = 'error = UploadError(fmt("{}. {} Record: {}."'
     assert site in source
     scratch = source.replace(site, site[:-1] + f' {sentence}"', 1)
     assert any(sentence in line for line in _outside(path, scratch))

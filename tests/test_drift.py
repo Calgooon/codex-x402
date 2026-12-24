@@ -68,7 +68,7 @@ def test_skill_names_only_helper_commands_and_all_the_payment_ones():
     assert named, "SKILL.md names no helper command"
     assert named <= helper_commands(), named - helper_commands()
     for cmd in ("list", "discover", "auth", "pay", "retry-payment", "import-refund", "upload",
-                "identity", "execute-action"):
+                "retry-upload", "identity", "execute-action"):
         assert cmd in named, cmd
 
 
