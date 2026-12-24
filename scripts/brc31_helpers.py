@@ -49,11 +49,11 @@ require_requests()
 import requests as _requests
 from lib.handshake import do_handshake, get_or_create_session
 from lib.auth_request import authenticated_request
-from lib.payment import paid_request, retry_payment, import_refund
+from lib.payment import handing_over, paid_request, retry_payment, import_refund
 from lib.metanet import get_identity_key
 from lib.upload import do_upload, given, retry_upload, stop_fields, DEFAULT_RETENTION_MINUTES, DEFAULT_STORAGE_SERVER
 from lib import registry
-from lib.channels import data, install, own, say
+from lib.channels import Unwritten, data, ended, fmt, install, own, say
 
 
 def discover(manifest_url):
@@ -286,16 +286,28 @@ def main():
 
 
 def run():
+    code = ended(_run)
+    if code:
+        sys.exit(code)
+
+
+def _run():
     try:
-        main()
-    except SystemExit:
+        with handing_over():        # a paid answer counts as given once it is written
+            main()
+    except (SystemExit, Unwritten):         # Unwritten: said by ``ended``
         raise
     except Exception as e:
         # Emit a clean JSON error instead of a raw traceback so callers
         # (the /x402 skill) can always parse stdout. Common cases: wallet
         # not running, wallet approval timeout, network errors.
         error = {"error": type(e).__name__, "message": str(e)}
-        data({**error, **stop_fields(e)})
+        try:
+            data({**error, **stop_fields(e)})
+        except Unwritten as cut:        # no answer was in hand: ``ended`` says the message itself
+            cut.lines = [fmt("The message below could not be written to stdout: {}.", cut),
+                         fmt("{}", e)]
+            raise
         sys.exit(1)
 
 
