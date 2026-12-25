@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.1.13
+
+The Codex skill takes the x402 helper 1.1.13 (commit `07fe7a086133`), unchanged: the
+paying code is the helper's at that commit, byte for byte.
+
+- **After a cut-off, Codex says the same thing again.** `retry-payment` takes the very
+  arguments `pay` took, or the very JSON `execute-action` took. The helper finds that
+  request's or that action's own record, open or closed, brings back the answer or says what is
+  known, and never makes a payment or asks your wallet for a transaction.
+- **A request with no record is said in one line,** and Codex asks you before it pays.
+- **A paid answer's text is the agent's.** An answer given again is the text the agent's signed
+  answer holds: a string keeps its quotes, a number its digits.
+- **A closed record keeps two digests** that let the same request from the same wallet find it,
+  for the 30 days it is kept, and never the request's body.
+- **SKILL.md is shorter.** One instruction after any cut-off, and what to do with each thing the
+  helper can say.
+- **The offline smoke** also stops a `pay` whose payment is on its way and runs `retry-payment`
+  with the same arguments, runs it with a request never made, and with an action's JSON: the stub
+  wallet is asked for no transaction.
+
+Records left by 1.1.7 to 1.1.12 in `~/.x402/` are read by 1.1.13. Update with
+`git -C ~/.agents/skills/x402 pull --ff-only -q && ~/.agents/skills/x402/setup`.
+
 ## 1.1.12
 
 The Codex skill takes the x402 helper 1.1.12 (commit `4b38ae82268c`), unchanged: the
