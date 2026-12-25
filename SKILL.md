@@ -79,15 +79,16 @@ only the user, asked in words, decides that. Instead:
   decide. `pay` and `upload` print the command before the wallet is asked (`Paying <amount> to
   <host>: the record is <path>; if this command is stopped, finish it with: <command>`). For an
   upload, then run the `retry-upload` command it names. A cut-off `retry-payment` or
-  `retry-upload`: run it again. If nothing was printed: the newest record whose `url` is this
-  request's (`ls -t ~/.x402/*/*.json`, newest first). If there is none: say so.
-- **Stopped with a message:** run the command it names (`retry-payment`,
-  `retry-upload`, `import-refund` or an `auth GET`), or do what its next-step
-  sentence says, and report that sentence, the txid and the record's path to the
-  user. If the command is one that asks the agent again LATER, do not run it at
-  once: tell the user, and run it later. If it says that `pay`, or only `--pay-again`,
-  makes a new payment, tell the user what it said (a txid the wallet named, what to look
-  for there) and STOP: that is the user's to decide.
+  `retry-upload`: run it again. If nothing was printed: the record whose `url` is this request's and
+  whose `created_at` (seconds since 1970) is not before you started that command
+  (`ls -t ~/.x402/*/*.json`, newest first). An older one is another run's: do not use it. If there is
+  none, say that this run recorded no payment.
+- **Stopped with a message:** run the command it names (`retry-payment`, `retry-upload`,
+  `import-refund` or an `auth GET`), or do what its next-step sentence says, and report that
+  sentence, the txid and the record's path to the user. If the command is one that asks the agent
+  again LATER, do not run it at once: tell the user, and run it later. If it says that `pay`, or
+  only `--pay-again`, makes a new payment, tell the user what it said (a txid the wallet named, what
+  to look for there) and STOP: that is the user's to decide.
 
 ### Commands
 
@@ -141,12 +142,15 @@ minutes; full `https://` URLs work and bypass it.
      when the exit code is 0 (the message says the request was served).
 6. **Action.** If `pay` returns `pending_action` (the 1Sat agent), show its costs and ask the
    user before `execute-action`. Never broadcast on your own. However it ends, read what the
-   helper says: a `txid`, or WAS SENT: done, tell the user the txid; NOT SENT: say so; MAY STILL
-   BE SENT: tell the user what it says to do (reject any open request for it in the wallet, look
-   there for the transaction) and STOP. Under `noSend` it is made, not sent. Cut off with no such
-   words: `retry-payment` on its record (the newest of `ls -t ~/.x402/*/action-*.json`) says when
-   the wallet was asked and what is known, and asks it nothing. NEVER pass `--again` on your own (a
-   second transaction, if the first was sent): only the user, asked in words, decides that.
+   helper says: a `txid` in the JSON, or WAS SENT: done, tell the user the txid; NOT SENT: say so;
+   MAY STILL BE SENT: tell the user what it says to do (reject any open request for it in the wallet,
+   look there for the transaction) and STOP. Under `noSend` it is made, not sent. Cut off with no
+   such words: `retry-payment` on this run's record in `ls -t ~/.x402/*/action-*.json` (the one
+   whose filename the helper printed, in whichever folder it now is; else the one whose
+   `action.description` is this action's and whose `created_at` is not before you started it) says
+   when the wallet was asked and what is known, and asks it nothing. If there is none, say that this
+   run recorded no request to the wallet, and STOP. NEVER pass `--again` on your own (a second
+   transaction, if the first was sent): only the user, asked in words, decides that.
 7. **Async jobs.** Poll `GET <agent>/status/<id>` with `auth` (or `pay`), never
    with plain `curl`: both import a deferred refund a door serves once.
 
@@ -168,19 +172,17 @@ minutes; full `https://` URLs work and bypass it.
   the wallet, and wait until the time it names); it STOPS with a sentence when the
   earlier record holds or may hold a payment it can no longer present, or the wallet cannot
   confirm that it made none (tell the user what it says to do); otherwise it goes on and pays.
-- No final answer (none, a 5xx, a 409, or an `ERR_QUOTE_EXPIRED` to a payment
-  presented before): at an agent whose manifest names `capabilities.paymentStatus`
-  the helper asks what happened to the payment and acts on it: it returns the paid
-  answer, imports the refund, returns a job's acceptance with the `auth GET` command
-  that reads the job (run it), or stops with the `retry-payment` command that asks
-  again later. At any other agent it stops and quotes the door's answer: report any
-  status or owed route it names.
-- 408, 429, and a 503 that is `retryable: true` or names
-  `ERR_PAYMENT_UNAVAILABLE` or `ERR_HEADER_SERVICE_UNAVAILABLE` are handled by
-  the helper: it presents the same payment again after `Retry-After`. A 202 is
-  polled while the window is open. Any other 4xx (400 `ERR_PAYMENT_INVALID` among
-  them: a refusal that is the payer's to correct) or a redirect stops with the
-  record kept and the door's code named: show the user the door's reason and the txid.
+- No final answer (none, a 5xx, a 409, or an `ERR_QUOTE_EXPIRED` to a payment presented before): at
+  an agent whose manifest names `capabilities.paymentStatus` the helper asks what happened to the
+  payment and acts on it: it returns the paid answer, imports the refund, returns a job's acceptance
+  with the `auth GET` command that reads the job (run it), or stops with the `retry-payment` command
+  that asks again later. At any other agent it stops and quotes the door's answer: report any status
+  or owed route it names.
+- 408, 429, and a 503 that is `retryable: true` or names `ERR_PAYMENT_UNAVAILABLE` or
+  `ERR_HEADER_SERVICE_UNAVAILABLE` are handled by the helper: it presents the same payment again
+  after `Retry-After`. A 202 is polled while the window is open. Any other 4xx (400
+  `ERR_PAYMENT_INVALID` among them: a refusal that is the payer's to correct) or a redirect stops
+  with the record kept and the door's code named: show the user the door's reason and the txid.
 - Only one run presents a payment at a time: a second says another run holds it
   and does nothing.
 - `pay` lists, before it pays, any other request's record `retry-payment` can
