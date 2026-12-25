@@ -10,9 +10,12 @@ Usage:
   brc31_helpers.py session --clear-all --dry-run    List session files without deletion
   brc31_helpers.py session --clear-all              List and clear all stored sessions
   brc31_helpers.py auth <METHOD> <url> [body]      Authenticated request
-  brc31_helpers.py pay <METHOD> <url> [body] [--pay-again]
+  brc31_helpers.py pay <METHOD> <url> [body] [--pay-again] [--max-sats N]
                                                    Auth + payment request; resumes an open
-                                                   record of the same request instead of paying
+                                                   record of the same request instead of paying;
+                                                   --max-sats N stops before paying when the
+                                                   price quoted is above N satoshis; a body that
+                                                   begins with a dash goes last, after --
   brc31_helpers.py retry-payment <METHOD> <url> [body] | <json> | <saved-file>
                                  [--sign-multipart off|on|auto | --sign-multipart-whole]
                                                    Find the record of that request, or action, and
@@ -21,7 +24,7 @@ Usage:
                                                    on an action's, say what is known. Never pays
   brc31_helpers.py import-refund <saved-file>      Import a saved refund without resending
   brc31_helpers.py upload <file> [server] [retention_min] [--public-base URL] [--pay-again]
-                                                   UHRP file upload (pay /upload + PUT + public URL)
+                                 [--max-sats N]    UHRP file upload (pay /upload + PUT + public URL)
   brc31_helpers.py retry-upload <saved-file>       Send a paid upload's file again to the place its
                                                    payment bought, or give its result; never pays
   brc31_helpers.py execute-action <json> [--again]
@@ -55,8 +58,9 @@ require_requests()
 import requests as _requests
 from lib.handshake import do_handshake, get_or_create_session
 from lib.auth_request import authenticated_request
-from lib.payment import (NOT_AGAIN, handing_over, import_refund, paid_request, record_for,
-                         request_args, retry_payment)
+from lib.payment import (BODY_MARK, NOT_AGAIN, cap_words, handing_over, import_refund,
+                         known_words, marked_body, paid_request, record_for, request_args,
+                         retry_payment, spending_cap)
 from lib.metanet import get_identity_key
 from lib.upload import do_upload, given, retry_upload, stop_fields, DEFAULT_RETENTION_MINUTES, DEFAULT_STORAGE_SERVER
 from lib import registry
@@ -88,18 +92,27 @@ def discover(manifest_url):
 
 
 def _pay_args():
-    """(method, url, body, pay_again) from pay's arguments."""
-    rest = sys.argv[2:]
+    """(method, url, body, pay_again, the cap on its price) from pay's arguments."""
+    rest, after = marked_body(sys.argv[2:])     # flags stand before --, the body after it
     if "--again" in rest:                       # execute-action's: no word of a request
         _stopped({"error": "UsageError", "message": own(NOT_AGAIN)})
+    rest, cap = _capped(rest)
     pay_again = "--pay-again" in rest
     rest = [a for a in rest if a != "--pay-again"]
-    return (*request_args(rest), pay_again)
+    known_words("pay", rest, after=after)
+    return (*request_args(rest + (after or [])), pay_again, cap)
+
+
+def _capped(rest):
+    """(``rest`` without --max-sats and its number, the cap: the flag's, else the
+    environment's, else None).  One that cannot be read stops here, before any request."""
+    rest, given = cap_words(rest)
+    return rest, spending_cap(given)
 
 
 def _pay_from_args():
-    method, url, body, pay_again = _pay_args()
-    return paid_request(method, url, body=body, pay_again=pay_again)
+    method, url, body, pay_again, cap = _pay_args()
+    return paid_request(method, url, body=body, pay_again=pay_again, max_sats=cap)
 
 
 def _usage():
@@ -166,7 +179,7 @@ def main():
             # The multipart signing form is read at retry time: the
             # X402_SIGN_MULTIPART_BOUNDARY switch, --sign-multipart off|on|auto,
             # or --sign-multipart-whole (the same as --sign-multipart on).
-            rest = sys.argv[2:]
+            rest, after = marked_body(sys.argv[2:])
             form = None
             for i, a in enumerate(rest):
                 if a.startswith("--sign-multipart="):
@@ -182,14 +195,14 @@ def main():
                     break
             args = [a for a in rest if a != "--sign-multipart-whole"]
             whole = True if len(args) < len(rest) else None
-            path = record_for(args)
+            path = record_for(args if after is None else [*args, BODY_MARK, *after])
             if form is not None:
                 resp = retry_payment(path, signing=form)
             else:
                 resp = retry_payment(path, sign_whole=whole)
         else:
             from lib.payment import open_records_notice
-            method, url, body, _ = _pay_args()
+            method, url, body, _, _ = _pay_args()
             notice = open_records_notice(method, url, body)
             for line in notice.splitlines():
                 say("{}", own(line))        # a sentence from the registry (words)
@@ -244,7 +257,7 @@ def main():
 
     elif cmd == "upload":
         # upload <file> [server] [retention_min] [--public-base URL]
-        rest = sys.argv[2:]
+        rest, cap = _capped(sys.argv[2:])
         pay_again = "--pay-again" in rest
         rest = [a for a in rest if a != "--pay-again"]
         public_base = None
@@ -252,6 +265,7 @@ def main():
             i = rest.index("--public-base")
             public_base = rest[i + 1]
             del rest[i : i + 2]
+        known_words("upload", rest, public_base)
         if len(rest) < 1:
             _stopped({"error": "UsageError", "message":
                       own("upload <file> [server] [retention_min] [--public-base URL]")})
@@ -259,7 +273,7 @@ def main():
         server = rest[1] if len(rest) > 1 else DEFAULT_STORAGE_SERVER
         retention = int(rest[2]) if len(rest) > 2 else DEFAULT_RETENTION_MINUTES
         result = do_upload(file_path, server, retention_minutes=retention, public_base=public_base,
-                           pay_again=pay_again)
+                           pay_again=pay_again, max_sats=cap)
         data(result)
         given(result)
 
@@ -270,13 +284,16 @@ def main():
 
     elif cmd == "execute-action":
         from lib.action import execute
-        rest = sys.argv[2:]
+        from lib.payment import HELPER, NEXT, _txid, valid_txid, words
+        rest, capped = cap_words(sys.argv[2:])
+        if capped is not None:                  # an action's cost is the wallet's to show
+            _stopped({"error": "UsageError",
+                      "message": words(HELPER, "cap_on_action", cap=False)})
         action_data = json.loads([a for a in rest if a != "--again"][0])
         result = execute(action_data, again="--again" in rest)
         try:
             data({**result, "description": action_data.get("description")})
         except Unwritten as cut:
-            from lib.payment import HELPER, NEXT, _txid, valid_txid, words
             txid = result["txid"]
             named = _txid(txid) if valid_txid(txid) else None
             if (action_data.get("options") or {}).get("noSend"):

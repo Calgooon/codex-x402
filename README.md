@@ -6,8 +6,8 @@ host files, from the [x402agency.com](https://x402agency.com) directory.
 
 Who this is for, what it must never fail, and what holds it: [NORTH-STAR.md](NORTH-STAR.md).
 
-Version 1.1.14. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
-own code, unchanged, so it behaves exactly as the helper 1.1.14 does. `pay` is
+Version 1.1.15. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
+own code, unchanged, so it behaves exactly as the helper 1.1.15 does. `pay` is
 once-only per unsettled request: the payment is recorded before the wallet is asked,
 a payment whose answer was lost is found in the wallet and presented, and `pay` run
 again for the same request takes up that record instead of paying twice. A request
@@ -27,6 +27,10 @@ is told apart from the one that was cut off. An upload's place is in its record 
 the paid answer is in hand, and `retry-upload` sends the file there. A call that was served
 and gave back the unused part of its payment says so: "The request was served, and 794 of
 the 889 sats paid came back as a refund".
+
+A call can be given a cap: `pay ... --max-sats <N>` (satoshis) stops before your wallet is
+asked to pay when the price quoted is above N, says the price, and pays nothing. Tell Codex
+your budget and it passes the cap; when a price is above it, Codex tells you the price and asks.
 
 ## Install
 
@@ -67,12 +71,12 @@ mv ~/.agents/skills/x402 ~/codex-x402-old
 ### Coming from 0.2.0
 
 The update step above upgrades a 0.2.0 clone in place. 0.2.0 kept no record of its
-payments, so 1.1.14 has nothing to resume from it and `retry-payment` cannot act on
+payments, so 1.1.15 has nothing to resume from it and `retry-payment` cannot act on
 a 0.2.0 payment. If a 0.2.0 request ended without an answer, look at the recent
 actions in your wallet before asking for that work again. From 1.1.7 on, every
-payment is recorded in `~/.x402/pending/` before the wallet is called; 1.1.14 reads
-the records 1.1.7 to 1.1.13 left. Sessions cached by 0.2.0 are not read by
-1.1.14 (it keys them per server and wallet); the first call to each agent signs in
+payment is recorded in `~/.x402/pending/` before the wallet is called; 1.1.15 reads
+the records 1.1.7 to 1.1.14 left. Sessions cached by 0.2.0 are not read by
+1.1.15 (it keys them per server and wallet); the first call to each agent signs in
 afresh.
 
 ## Wallet
@@ -101,13 +105,15 @@ again or asks the agent about it, and never pays a second time. `pay` itself nev
 for an unsettled request (one already served or refunded is a new purchase); it says
 what the wallet and the agent told it, what it did, and what to do next. Buying the
 same request again is your decision: `pay ... --pay-again`. So is asking the wallet a second
-time for the same action: `execute-action ... --again`.
+time for the same action: `execute-action ... --again`. So is paying a price above a cap you
+gave: Codex tells you the price and asks. `export X402_MAX_SATS=<N>` caps every `pay` and
+`upload` that gives no cap of its own.
 
 Then ask:
 
 ```
 > what x402 agents are available?
-> generate an image of a mountain sunset
+> generate an image of a mountain sunset, for no more than 2000 sats
 > read https://example.com as markdown
 > transcribe meeting.wav
 ```
@@ -186,6 +192,19 @@ stderr says it on one line (an upload's result holds the two itself). What is kn
 action is in `action`: `txid`, `paid_at` and `paid_ago`, the time the wallet was asked. A run that
 pays prints neither. While another run of the same request is at work, `retry-payment` with that
 request says to let that run finish, gives no answer and exits 1.
+
+From 1.1.15 `pay` and `upload` take `--max-sats <N>` (a whole number of satoshis, 1 or more;
+`--max-sats=N` too), and `X402_MAX_SATS` is the same cap for a call that gives no flag; the flag
+wins. A price quoted above the cap stops the call before the wallet is asked to pay: it exits 1,
+its `message` says the price and the cap, the JSON holds `quoted_sats` and `max_sats`, and no
+payment record is written. A call that goes on from an earlier record makes no new payment and
+says the cap does not apply. A word that begins with a dash and is no flag of the command is
+refused by name before any request (`error` is `UsageError`, and the message says "this run made
+no request"), as is a cap that is no such number; the name of an `upload`'s file may begin with
+a dash. A body of `pay` that begins with one is the one word after `--` (`pay POST <url> -- '-5'`),
+with every flag before it. `execute-action` takes no cap: what an action costs is for your wallet
+to show. A wallet that answers HTTP 413 for the size of a request is said as that: a request it
+could not sign is not sent, and an answer it could not check has the verdict `NOT VERIFIED`.
 
 ## How this skill stays in step with the helper
 
