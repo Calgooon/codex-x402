@@ -16,6 +16,9 @@ Steps, each a `python3 scripts/brc31_helpers.py ...` subprocess:
   auth              an unpaid request: a signed 402, no createAction
   pay               a paid request: a signed 200, said as served, exactly one createAction,
                     record closed
+  asked again       a `pay` served by a door that keeps its answers, then `retry-payment` with
+                    the same arguments: that request's answer, no createAction, and when it was
+                    paid for (`payment.paid_at`), which the `pay` itself does not print
   retry-upload      on that closed record, which is no upload's: refused in words, no
                     createAction
   pay, unread       a paid request whose stdout nobody reads: exit 1, stderr names the
@@ -24,10 +27,11 @@ Steps, each a `python3 scripts/brc31_helpers.py ...` subprocess:
                     transaction WAS SENT, its txid, and not to execute it again, one createAction,
                     the action's record closed as sent with that txid
   execute again     the same action run again, then `retry-payment` with the same action: each
-                    says it WAS SENT with that txid, exit 1, no createAction
+                    says it WAS SENT with that txid, and when the wallet was asked, exit 1, no
+                    createAction
   cut off           a `pay` killed while its payment is on the way to the door, then
                     `retry-payment` with the same arguments: that request's answer, paid by the
-                    transaction the record holds, no createAction, record closed
+                    transaction the record holds, and when, no createAction, record closed
   never made        `retry-payment` with a request never made: exit 1, the helper's line that
                     there is no record of it, no createAction
   refused           a paid request whose answer is lost, then refused by the door
@@ -65,7 +69,7 @@ def free_port():
         return s.getsockname()[1]
 
 
-WALLET, DOOR, PROXY, CONTROL = (free_port() for _ in range(4))
+WALLET, DOOR, PROXY, CONTROL, KEEPING = (free_port() for _ in range(5))
 home = Path(tempfile.mkdtemp(prefix="codex-x402-smoke-"))
 env = dict(os.environ, HOME=str(home), X402_WALLET_URL=f"http://127.0.0.1:{WALLET}",
            PYTHONDONTWRITEBYTECODE="1")
@@ -75,9 +79,9 @@ failures = []
 
 procs = [subprocess.Popen([NODE, str(WORK / s), *map(str, a)], cwd=WORK,
                           stdout=subprocess.DEVNULL, stderr=sys.stderr)
-         for s, a in (("wallet.mjs", [WALLET]), ("door.mjs", [DOOR]),
+         for s, a in (("wallet.mjs", [WALLET]), ("door.mjs", [DOOR]), ("keeping_door.mjs", [KEEPING]),
                       ("proxy.mjs", [PROXY, f"http://127.0.0.1:{DOOR}", CONTROL]))]
-for port in (WALLET, DOOR, PROXY, CONTROL):
+for port in (WALLET, DOOR, PROXY, CONTROL, KEEPING):
     for _ in range(100):
         try:
             socket.create_connection(("127.0.0.1", port), 0.2).close()
@@ -153,6 +157,12 @@ def records():
     return sorted(pending.glob("*.json")) if pending.exists() else []
 
 
+def says_when(told, words):
+    """What is ``told`` of an earlier run's request holds its time, and ``words`` say it."""
+    at = told.get("paid_at")
+    return bool(at and told.get("paid_ago")) and f"{at}, {told['paid_ago']} ago" in words
+
+
 def step(name, ok, **detail):
     print(json.dumps({"step": name, "ok": bool(ok), **detail}))
     if not ok:
@@ -187,6 +197,22 @@ try:
          and "request was served" in str(pay.get("message")),
          status=(out or {}).get("status"), createAction=creates() - before, state=pay.get("state"),
          closed=len(closed))
+
+    before = creates()  # the same arguments again: the kept answer, and when it was paid for
+    request = ("POST", f"http://127.0.0.1:{KEEPING}/paid", '{"q":7}')
+    rc, first, _, _ = helper("pay", *request)
+    pay, made = (first or {}).get("payment") or {}, creates()
+    rc_again, out, _, err = helper("retry-payment", *request)
+    again = (out or {}).get("payment") or {}
+    step("retry-payment after a served pay returns its answer and when it was paid for",
+         rc == 0 and rc_again == 0 and made - before == 1 and creates() == made
+         and "paid_at" not in pay and "paid_ago" not in pay
+         and json.loads(first["body"])["echo"] == {"q": 7} and out["body"] == first["body"]
+         and again.get("txid") == pay.get("txid") and says_when(again, again["message"])
+         and again["message"].startswith("This is the answer to the payment made at "),
+         createAction=creates() - made, paid_at_in_pay=pay.get("paid_at"),
+         paid_at=again.get("paid_at"), says=str(again.get("message"))[:300],
+         err=err.strip()[-200:] if rc_again else "")
 
     before = creates()  # retry-upload is reachable here, and asks the wallet for nothing
     rc, out, _, _ = helper("retry-upload", str(closed[0]) if closed else "none")
@@ -231,7 +257,8 @@ try:
         rc, out, _, _ = helper(*args)
         says = str((out or {}).get("message") or "")
         step(f"{name} does not ask the wallet", rc == 1 and creates() == before
-             and f"The transaction WAS SENT: txid {sent}" in says,
+             and f"The transaction WAS SENT: txid {sent}" in says
+             and out["action"].get("txid") == sent and says_when(out["action"], says),
              createAction=creates() - before, exit=rc, says=says[:300])
 
     before = creates()  # cut off with the payment on its way; the same arguments finish it
@@ -257,7 +284,8 @@ try:
     same = bool(paid) and (out or {}).get("payment", {}).get("txid") == paid
     step("retry-payment with the arguments of a pay cut off returns its answer",
          held and rc == 0 and made - before == 1 and creates() == made and same
-         and answered.get("echo") == {"q": 6} and not records(),
+         and answered.get("echo") == {"q": 6} and not records()
+         and says_when(out["payment"], out["payment"]["message"]),
          createAction=creates() - made, status=(out or {}).get("status"), same_txid=same,
          echo=answered.get("echo"), err=err.strip()[-200:] if rc else "")
 

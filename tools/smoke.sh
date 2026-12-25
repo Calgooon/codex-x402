@@ -8,6 +8,6 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 harness="$here/upstream/scripts/reference-check"
 work=$(mktemp -d "${TMPDIR:-/tmp}/codex-x402-smoke.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-cp "$harness"/package.json "$harness"/package-lock.json "$harness"/*.mjs "$work"/
+cp "$harness"/package.json "$harness"/package-lock.json "$harness"/*.mjs "$here"/tools/*.mjs "$work"/
 (cd "$work" && npm ci --no-audit --no-fund --silent)
 "${PYTHON:-python3}" "$here/tools/smoke.py" "$work" "$@"

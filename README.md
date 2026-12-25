@@ -6,26 +6,27 @@ host files, from the [x402agency.com](https://x402agency.com) directory.
 
 Who this is for, what it must never fail, and what holds it: [NORTH-STAR.md](NORTH-STAR.md).
 
-Version 1.1.13. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
-own code, unchanged, so it behaves exactly as the helper 1.1.13 does. `pay` is
+Version 1.1.14. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
+own code, unchanged, so it behaves exactly as the helper 1.1.14 does. `pay` is
 once-only per unsettled request: the payment is recorded before the wallet is asked,
 a payment whose answer was lost is found in the wallet and presented, and `pay` run
 again for the same request takes up that record instead of paying twice. A request
 already served or refunded is a new purchase: `pay` run again for it pays again. To see
 an answer again, read the saved result, or run `retry-payment` with the same request: it
-asks the agent for the copy it kept, and pays nothing.
+asks the agent for the copy it kept, says when it was paid for, and pays nothing.
 
 When a paid call ends with no final answer, the helper asks the agent what happened to
 the payment (at an agent whose manifest offers it) and brings back the answer, the job
 or the refund. A paid upload that did not finish is finished with `retry-upload`, with
 no second payment.
 
-If Codex cuts a paid command off before its answer is written, the payment's record is
-still there: `retry-payment` with the same request finds it, asks for the answer and pays
-nothing more. An upload's place is in its record as soon as the paid answer is in hand, and
-`retry-upload` sends the file there. A call that was served and gave back the unused part
-of its payment says so: "The request was served, and 794 of the 889 sats paid came back as
-a refund".
+If Codex cuts a paid command off before its answer is written, the payment's record is still
+there: `retry-payment` with the same request finds it, asks for the answer and pays nothing
+more. The answer says when its payment was made, so an earlier purchase of the same request
+is told apart from the one that was cut off. An upload's place is in its record as soon as
+the paid answer is in hand, and `retry-upload` sends the file there. A call that was served
+and gave back the unused part of its payment says so: "The request was served, and 794 of
+the 889 sats paid came back as a refund".
 
 ## Install
 
@@ -66,12 +67,12 @@ mv ~/.agents/skills/x402 ~/codex-x402-old
 ### Coming from 0.2.0
 
 The update step above upgrades a 0.2.0 clone in place. 0.2.0 kept no record of its
-payments, so 1.1.13 has nothing to resume from it and `retry-payment` cannot act on
+payments, so 1.1.14 has nothing to resume from it and `retry-payment` cannot act on
 a 0.2.0 payment. If a 0.2.0 request ended without an answer, look at the recent
 actions in your wallet before asking for that work again. From 1.1.7 on, every
-payment is recorded in `~/.x402/pending/` before the wallet is called; 1.1.13 reads
-the records 1.1.7 to 1.1.12 left. Sessions cached by 0.2.0 are not read by
-1.1.13 (it keys them per server and wallet); the first call to each agent signs in
+payment is recorded in `~/.x402/pending/` before the wallet is called; 1.1.14 reads
+the records 1.1.7 to 1.1.13 left. Sessions cached by 0.2.0 are not read by
+1.1.14 (it keys them per server and wallet); the first call to each agent signs in
 afresh.
 
 ## Wallet
@@ -172,12 +173,19 @@ transaction and gives none that can be used, `pay` and `upload` look for the pay
 wallet while the quote is open; if it does not appear they stop, name the txid, and buy anew
 only with `--pay-again`.
 
-From 1.1.13 `retry-payment` takes the arguments `pay` was given, or the JSON `execute-action`
+From 1.1.14 `retry-payment` takes the arguments `pay` was given, or the JSON `execute-action`
 was given, in place of a record's path (`retry-payment POST <agent/path> '<body>'`). It finds
 the record of that request or action, open or closed, and goes on with it; it never makes a
 payment and never asks the wallet for a transaction. With no record it says so in one line and
 exits 1. An `upload` is finished by the `retry-payment` command it printed
 before the wallet was asked.
+
+An answer to a payment that an earlier run made says when it was made: `payment` holds
+`paid_at` (UTC) and `paid_ago` ("7 h 12 min"), its `message` begins with the same in words, and
+stderr says it on one line (an upload's result holds the two itself). What is known of an earlier
+action is in `action`: `txid`, `paid_at` and `paid_ago`, the time the wallet was asked. A run that
+pays prints neither. While another run of the same request is at work, `retry-payment` with that
+request says to let that run finish, gives no answer and exits 1.
 
 ## How this skill stays in step with the helper
 
