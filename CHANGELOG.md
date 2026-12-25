@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.1.12
+
+The Codex skill takes the x402 helper 1.1.12 (commit `4b38ae82268c`), unchanged: the
+paying code is the helper's at that commit, byte for byte.
+
+- **An action is asked of your wallet once.** `execute-action` writes the action's record
+  before the wallet is asked, waits up to five minutes for you to approve, and says whether
+  the transaction was sent, was not sent, or may still be sent. Run again while its record is
+  open or says it was sent, it tells what the record knows and asks the wallet nothing. Only
+  `--again`, your word, asks anew.
+- **A paid answer Codex lost can be had again.** `retry-payment` on the record of a request
+  already served asks the agent for the copy it kept and pays nothing. When there is no copy,
+  it says so in one line.
+- **`pay` stops for your word when the wallet's answer leaves doubt.** The helper goes on to a
+  new payment after a wallet's refusal only when the wallet's own list, read deep, shows none
+  for the request. When the wallet named a transaction and gave none that can be used, the
+  record keeps the txid, the stop says what to look for, and only `--pay-again` buys anew.
+- **SKILL.md is simpler.** One rule for however `execute-action` ends, one command
+  (`retry-payment`) for a cut-off call and for a lost answer, and `--again` and `--pay-again`
+  are never passed by Codex on its own.
+- **The offline smoke** also runs the same action a second time, and `retry-payment` on its
+  record, and checks that each names the sent transaction and asks the stub wallet nothing.
+
+Records left by 1.1.7 to 1.1.11 in `~/.x402/` are read by 1.1.12. Update with
+`git -C ~/.agents/skills/x402 pull --ff-only -q && ~/.agents/skills/x402/setup`.
+
 ## 1.1.11
 
 The Codex skill takes the x402 helper 1.1.11 (commit `3b088d391af3`), unchanged: the

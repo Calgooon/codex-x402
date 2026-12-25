@@ -7,10 +7,10 @@ This is the goal every change is measured against. (The x402 skill, `Calgooon/x4
 ## Who it must never fail
 - The payer: when Codex cuts `pay` short, the same request run again from the same wallet, while it is unsettled, is answered from the payment already recorded: it takes that payment up, or waits, or stops and says what to do.
 - The payer after a cut-off: before the wallet is asked, `pay` prints the record's path and the command that takes it up (`retry-payment`). That command goes on from the same payment, or says what to do, and never makes a new one. `pay` closes the record only once the answer is written out.
-- The payer whose answer was lost: at an agent whose manifest offers it, the helper asks what happened to the payment and brings back the answer the agent kept, the job it started or the refund: `upstream/tests/test_payment_status.py`.
+- The payer whose answer was lost: at an agent whose manifest offers it, the helper asks what happened to the payment and brings back the answer the agent kept, the job it started or the refund: `upstream/tests/test_payment_status.py`. An answer already given can be asked for again: `retry-payment` on its closed record brings the agent's kept copy, or says there is none, and pays nothing: `upstream/tests/test_action_and_kept_copy.py`.
 - The payer whose upload is cut off: the place the payment bought is in its record before any wallet call or request that follows the paid answer, and the same `upload`, run again after a stop from there on, goes on from that payment and makes no new one: `upstream/tests/test_answer_on_disk.py`.
 - The payer owed a refund: a complete refund in a signed answer the helper reads is imported once, or saved with its command (`import-refund`), or printed if the disk refuses.
-- The wallet's owner: never asked for their keys, and never charged when the payment's record could not be written.
+- The wallet's owner: never asked for their keys, and never charged when the payment's record could not be written. The same action (`execute-action`) run again, while its record is open or says it was sent, asks the wallet nothing unless the user says `--again`: `upstream/tests/test_action_and_kept_copy.py`.
 - The person installing: never told the skill is ready before the helper has loaded, and never has their system Python changed.
 - The person updating: the version the skill names is the version of the paying code it carries, and the README says what to do when coming from 0.2.0, which kept no payment records.
 - The maintainer taking a new helper: told by the release command when a file differs from the helper's.
@@ -26,7 +26,7 @@ This is the goal every change is measured against. (The x402 skill, `Calgooon/x4
 By choice the checks are run by hand, with one command before each release: `python3 tools/release_check.py`. It holds all four.
 1. No carried file is edited, added or missing against `HELPER_SOURCE.json`: `tests/test_drift.py`. That those bytes are the named commit's is confirmed online, by hand: `python3 tools/sync_helper.py check`.
 2. The helper's own suite passes on the carried files (`tools/run_tests.py`), and the skill's sign-in, pay and retry commands work against a stub wallet and the reference's middleware (`tools/smoke.sh`).
-3. A paid call interrupted part way, by the test itself, leaves a record, and the same request run again takes it up and does not pay twice: `upstream/tests/test_once_per_request.py`, run by `tools/run_tests.py`. A `pay` whose answer nobody read keeps its record open, and an `execute-action` whose result nobody read names the transaction it sent: `tools/smoke.sh`.
+3. A paid call interrupted part way, by the test itself, leaves a record, and the same request run again takes it up and does not pay twice: `upstream/tests/test_once_per_request.py`, run by `tools/run_tests.py`. A `pay` whose answer nobody read keeps its record open, and an `execute-action` whose result nobody read names the transaction it sent; the same action run again names it too and does not ask the wallet: `tools/smoke.sh`.
 4. `setup` says ready only after the helper has loaded, and is safe to run again: `tests/test_setup.py`.
 
 The helper's full reference check runs on the carried files by hand: `python3 tools/run_tests.py --reference`.
@@ -39,5 +39,5 @@ The helper's full reference check runs on the carried files by hand: `python3 to
 
 ## What it never does
 - Paying is never fixed here. A fix goes to the helper, and is then carried.
-- The skill tells Codex to leave the choice to buy again to the user. A request already served or refunded is settled: buying it again is a new purchase.
+- The skill tells Codex to leave the choice to buy again (`--pay-again`), or to ask the wallet for an action again (`--again`), to the user. A request already served or refunded is settled: buying it again is a new purchase.
 - Setup never installs into the system Python. When Codex's sandbox refuses a command, the skill tells Codex to ask the user to approve it.
