@@ -1,15 +1,15 @@
 {
   "repository": "https://github.com/Calgooon/x402",
-  "commit": "e0df254aa294738a0437dd054364e9b1d01e3cf7",
-  "version": "1.1.15",
+  "commit": "d29a784b7793750b35a97b4fcca5f87823dfe83b",
+  "version": "1.1.16",
   "files": {
     "cli.py": {
       "from": "skills/x402/cli.py",
-      "sha256": "f26c466bcc029e070341062254d7dcce5b9d882349c048721346f0e6dc885d53"
+      "sha256": "82c811f59cd3c9581811c3551b1c21db7864636c316afe93ac9393df82551004"
     },
     "lib/CLAUDE.md": {
       "from": "skills/x402/lib/CLAUDE.md",
-      "sha256": "afe24850bc625a8b6ab66cfb3535565762439787411fed040a2337a1e37fc908"
+      "sha256": "bb18dcc99bd1349bd6f6c3a0b9095aa4b093e3249a91a83c2bee92ed65170fa1"
     },
     "lib/__init__.py": {
       "from": "skills/x402/lib/__init__.py",
@@ -49,7 +49,7 @@
     },
     "lib/payment.py": {
       "from": "skills/x402/lib/payment.py",
-      "sha256": "358c91e75943a5049e458d7854ab754bb9c82b0076b5aa53fc89749f5870cee4"
+      "sha256": "cebe611fdf95d99d731345d419a28698ff1c29ef71f0a3df1458962ad37e8572"
     },
     "lib/payment_status.py": {
       "from": "skills/x402/lib/payment_status.py",
@@ -85,11 +85,11 @@
     },
     "scripts/brc31_helpers.py": {
       "from": "skills/x402/scripts/brc31_helpers.py",
-      "sha256": "377646f106a214f544a557dc9114f69a911ced6c35d9b24fc26ca98cdebad184"
+      "sha256": "f2e37827ec3ebc59a179154ac3148e0f5e5aebc2a5f4c1ac4dc4a1981a4f2b8a"
     },
     "upstream/CHANGELOG.md": {
       "from": "CHANGELOG.md",
-      "sha256": "4d78884a7b1a47cea12224fc82791c74dc67b9a6f766028d874e668ca15c623b"
+      "sha256": "24c53949ba401352f8c36ad4be11b120e0f83294e325493e5a67193b4e4dadba"
     },
     "upstream/LICENSE": {
       "from": "LICENSE",
@@ -97,11 +97,11 @@
     },
     "upstream/README.md": {
       "from": "README.md",
-      "sha256": "6121cd7ed3a883a9057a983d82063b5efd4580d093fae4fc123c01bf1ddd142b"
+      "sha256": "d8e8042aea2d2b2c8ca0600de94e0fda387faa95b2a20702962cca541c11eeb4"
     },
     "upstream/helper-SKILL.md": {
       "from": "skills/x402/SKILL.md",
-      "sha256": "d19ba257f747eb12b4e2a3d7c87c1f1f35f725a980fdc33e210cf11176b39d61"
+      "sha256": "5bda91beb551b7eb270bb20cb45976d325381e3b1c6f7cced075be516b3c2469"
     },
     "upstream/scripts/gen_services.py": {
       "from": "scripts/gen_services.py",
@@ -141,7 +141,7 @@
     },
     "upstream/tests/conftest.py": {
       "from": "tests/conftest.py",
-      "sha256": "293d220cb66f0996b60bc6515d5646d95bfcc2abdf7b024c39f2c584402bb9d3"
+      "sha256": "a84639df5da39e04cb48cc175c8b63f4561090a12746336fcabe9edf8907c33a"
     },
     "upstream/tests/money_prose_allowed.json": {
       "from": "tests/money_prose_allowed.json",
@@ -213,7 +213,7 @@
     },
     "upstream/tests/test_max_sats.py": {
       "from": "tests/test_max_sats.py",
-      "sha256": "0232766ea3cfbd3f65a7d4a0cc07f83308efde9ebf3a02ed139e472dc9cc9d71"
+      "sha256": "90179c5192f2b12daf07ef355d60fcc7403e5f5789b6835ad1bae314b63a9cfc"
     },
     "upstream/tests/test_money_prose_sites.py": {
       "from": "tests/test_money_prose_sites.py",
@@ -225,7 +225,7 @@
     },
     "upstream/tests/test_money_words.py": {
       "from": "tests/test_money_words.py",
-      "sha256": "60036f5dd0c27e454c81d6527740e39aeae3f8bc0e102ff2efa70e8880c8eb7a"
+      "sha256": "8a005f59b197262033d6178a72dfb96cebd9f8c4be2dd6c6a3512af8b5fcdef3"
     },
     "upstream/tests/test_multipart_forms.py": {
       "from": "tests/test_multipart_forms.py",

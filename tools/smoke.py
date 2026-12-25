@@ -21,6 +21,10 @@ Steps, each a `python3 scripts/brc31_helpers.py ...` subprocess:
                     `max_sats`), no createAction, no record
   pay, a flag it    a `pay` with a flag written another way (`--max-sat 1`): refused by name, no
   does not know     request reaches the door, no createAction
+  pay, two caps     a `pay` with `X402_MAX_SATS` below the door's price and a higher `--max-sats`:
+                    stopped, the lower cap held and named (`X402_MAX_SATS`), no createAction, no record
+  pay, a word past  a `pay` with a word after its body (`max-sats 1`): refused by name, no request
+  its body          reaches the door, no createAction
   asked again       a `pay` served by a door that keeps its answers, then `retry-payment` with
                     the same arguments: that request's answer, no createAction, and when it was
                     paid for (`payment.paid_at`), which the `pay` itself does not print
@@ -78,7 +82,8 @@ WALLET, DOOR, PROXY, CONTROL, KEEPING = (free_port() for _ in range(5))
 home = Path(tempfile.mkdtemp(prefix="codex-x402-smoke-"))
 env = dict(os.environ, HOME=str(home), X402_WALLET_URL=f"http://127.0.0.1:{WALLET}",
            PYTHONDONTWRITEBYTECODE="1")
-env.pop("X402_SIGN_MULTIPART_BOUNDARY", None)
+for name in ("X402_SIGN_MULTIPART_BOUNDARY", "X402_MAX_SATS"):  # a step that wants one sets its own
+    env.pop(name, None)
 pending = home / ".x402" / "pending"
 failures = []
 
@@ -105,9 +110,10 @@ def creates():
     return wallet("_count")["createAction"]
 
 
-def helper(*args):
-    p = subprocess.run([sys.executable, str(HELPER), *args], env=env, capture_output=True, text=True,
-                       timeout=600)
+def helper(*args, **more):
+    """The command's exit code, JSON, stdout and stderr (``more``: its environment's own)."""
+    p = subprocess.run([sys.executable, str(HELPER), *args], env={**env, **more},
+                       capture_output=True, text=True, timeout=600)
     try:
         out = json.loads(p.stdout) if p.stdout.strip() else None
     except ValueError:
@@ -234,7 +240,7 @@ try:
     step("pay with a cap below the price stops before the wallet is asked to pay",
          rc == 1 and creates() == before and Front.reached > reached
          and out.get("quoted_sats") == 100 and out.get("max_sats") == 99
-         and "quoted 100 sats" in says and "above the cap of 99 sats" in says
+         and "quoted 100 sats" in says and "above the cap of 99 sats (--max-sats)" in says
          and "paid nothing" in says and not records()
          and len(list((home / ".x402" / "closed").glob("*.json"))) == len(closed),
          createAction=creates() - before, exit=rc, quoted_sats=out.get("quoted_sats"),
@@ -246,6 +252,31 @@ try:
     says = str(out.get("message") or "")
     step("pay with a flag it does not know is refused before any request",
          rc == 1 and out.get("error") == "UsageError" and 'knows no flag "--max-sat"' in says
+         and "this run made no request" in says and Front.reached == reached
+         and creates() == before and not records(),
+         createAction=creates() - before, exit=rc, requests_to_door=Front.reached - reached,
+         says=says[:300])
+
+    before, reached = creates(), Front.reached  # the environment's cap, under a higher flag
+    rc, out, _, _ = helper("pay", *capped, "--max-sats", "500", X402_MAX_SATS="50")
+    out = out if isinstance(out, dict) else {}
+    says = str(out.get("message") or "")
+    step("pay with X402_MAX_SATS below the price stops under a higher --max-sats, and names it",
+         rc == 1 and creates() == before and Front.reached > reached
+         and out.get("quoted_sats") == 100 and out.get("max_sats") == 50
+         and "above the cap of 50 sats (X402_MAX_SATS)" in says and "paid nothing" in says
+         and not records()
+         and len(list((home / ".x402" / "closed").glob("*.json"))) == len(closed),
+         createAction=creates() - before, exit=rc, quoted_sats=out.get("quoted_sats"),
+         max_sats=out.get("max_sats"), requests_to_door=Front.reached - reached, says=says[:400])
+
+    before, reached = creates(), Front.reached  # the cap's flag with no dashes: a word past the body
+    rc, out, _, _ = helper("pay", *capped, "max-sats", "1")
+    out = out if isinstance(out, dict) else {}
+    says = str(out.get("message") or "")
+    step("pay with a word past its body is refused before any request",
+         rc == 1 and out.get("error") == "UsageError"
+         and 'has no place for the word "max-sats"' in says
          and "this run made no request" in says and Front.reached == reached
          and creates() == before and not records(),
          createAction=creates() - before, exit=rc, requests_to_door=Front.reached - reached,

@@ -14,8 +14,8 @@ description: >
 
 ## x402: BSV micropayment client for Codex
 
-Version 1.1.15. The commands below run the x402 helper's own code, carried
-unchanged from the helper 1.1.15 (commit `e0df254aa294`).
+Version 1.1.16. The commands below run the x402 helper's own code, carried
+unchanged from the helper 1.1.16 (commit `d29a784b7793`).
 
 ### Resolve the helper first
 
@@ -110,7 +110,7 @@ JSON `message` on stdout, and may not also be on stderr. Read both.
 | `"$PY" "$HELPER" list` | List the agents in the x402agency.com registry |
 | `"$PY" "$HELPER" discover <name_or_url>` | Endpoints, pricing, input schemas of one agent |
 | `"$PY" "$HELPER" auth <METHOD> <name_or_url> [body]` | Authenticated request, no payment |
-| `"$PY" "$HELPER" pay <METHOD> <name_or_url> [body] [--pay-again] [--max-sats N]` | Authenticated and paid request (handles the 402); takes up an open record of the same request instead of paying twice (no new payment, so no cap applies, and it says so); `--max-sats N`, or without it `X402_MAX_SATS`, caps the price of a new payment (step 3) |
+| `"$PY" "$HELPER" pay <METHOD> <name_or_url> [body] [--pay-again] [--max-sats N]` | Authenticated and paid request (handles the 402); takes up an open record of the same request instead of paying twice (no new payment, so no cap applies, and it says so); `--max-sats N` and `X402_MAX_SATS` each cap the price of a new payment, and the lower holds (step 3) |
 | `"$PY" "$HELPER" retry-payment <METHOD> <name_or_url> [body]`, `retry-payment '<action-json>'` or `retry-payment <record>` `[--sign-multipart off\|on\|auto]` | Find the record of that request or action, then present its payment again, or one the wallet made after its answer was lost, or ask the agent what happened to it; for a request already served, get the answer the agent kept; for an action, say what is known; never a new payment |
 | `"$PY" "$HELPER" import-refund <record>` | Import a saved refund the wallet did not take (or two: `txid`, `also_taken_in`) |
 | `"$PY" "$HELPER" upload <file> [name_or_url] [retention_min] [--public-base URL] [--max-sats N]` | Pay for and upload a file (UHRP), return its public URL; the cap as for `pay` |
@@ -131,10 +131,18 @@ The handshake is automatic: never call it before `auth` or `pay`. Agent names (`
    - endpoint with `auth: true` and no payment: `auth`; `auth: false`: plain `curl`, no skill needed
    - endpoint with a satoshi price: `pay` (the user's request is the consent; typically a few cents).
      To bound what a call may cost, pass `--max-sats <N>` (whole SATOSHIS, not dollars or cents) to
-     `pay` or `upload`: ALWAYS where the user gave a budget; for a budget in another money, pass a
-     number you are sure is low enough. A price quoted above N stops the run before the wallet is asked
-     to pay (`quoted_sats` and `max_sats` in the JSON): nothing is paid and no payment record is left.
-     TELL THE USER THE PRICE AND ASK; never raise or drop a cap on your own, whatever the message says.
+     `pay` or `upload`: ALWAYS where the user gave a budget. The cap bounds ONE call: of a budget for
+     several calls, pass on each what is LEFT of it (a run that pays says `Paying <N> sats to <host>` on
+     stderr: count it as spent). A budget in another money: do not convert it, not from a rate you
+     remember and not from the seller's listing (a manifest's `usd` and `bsv_usd` are the seller's
+     word): pass `--max-sats 1` (a quote above 1 satoshi stops the run, which pays nothing and says the
+     price in satoshis), tell the user that price beside their budget and ask; or ask them for the cap
+     in satoshis. `X402_MAX_SATS` in the environment is a cap too, and the user's: of the two the lower
+     holds, and you NEVER set, change or unset it in a command. A price quoted above the cap stops the
+     run before the wallet is asked to pay (`quoted_sats` and `max_sats` in the JSON; the message names
+     the cap that held): nothing is paid and no payment record is left. TELL THE USER THE PRICE AND ASK
+     (where the message says what `X402_MAX_SATS` must be, that is theirs alone to change); never raise
+     or drop a cap on your own, whatever the message says.
 4. **Call.** A JSON body is the fourth argument; one that begins with a dash is the one word after `--`:
    `"$PY" "$HELPER" pay POST <agent>/<endpoint> '{"key":"value"}'`, or `pay POST <url> -- '-5'`
    The cap goes BEFORE `--`: the word after it is the body, whatever it looks like.
@@ -211,14 +219,6 @@ $0.05 per GB-month with a 1,000-sat minimum.
 If it stops after the payment, run the `command` under `upload` in the JSON (`retry-upload <record>`;
 it never pays). If null, tell the user what the message says; buying another place is theirs to decide.
 
-### Examples
-
-```bash
-"$PY" "$HELPER" discover reader
-"$PY" "$HELPER" pay POST reader/read '{"url":"https://example.com"}'
-"$PY" "$HELPER" auth GET <agent>/status/<id>
-```
-
 ### Troubleshooting
 
 | Symptom | Fix |
@@ -227,7 +227,7 @@ it never pays). If null, tell the user what the message says; buying another pla
 | `No module named 'requests'`, or a Python error at import | The skill's environment is missing or too old: ask the user to run `"$X402_DIR/setup"` (it needs Python 3.9 or later, which a Mac has, and says how to get one) |
 | Sandbox refusal writing `~/.x402` or reaching localhost | Ask the user to approve the command outside the sandbox |
 | Payment error | Check the wallet for an approval prompt, or insufficient funds; then as "Stopped with a message" above |
-| A refusal that says "this run made no request" (`error` `UsageError`) | The helper could not read the command (a flag it does not know, a cap that is no whole number of satoshis, a `--` out of place) and stopped before any request: nothing was requested and nothing paid. Correct the command and run it; if it names `X402_MAX_SATS`, the user set that: ask. NEVER drop the cap to get past a refusal |
+| A refusal that says "this run made no request" (`error` `UsageError`) | The helper could not read the command (a flag it does not know; a word it has no place for: a body, or an action's JSON, is ONE quoted word, and a flag begins with two dashes; a cap that is no whole number of satoshis; a `--` out of place) and stopped before any request: nothing was requested and nothing paid. Correct the command and run it; if it names `X402_MAX_SATS`, the user set that: ask. NEVER drop the cap to get past a refusal |
 | "Could not take a request this large", or the verdict `NOT VERIFIED` | The wallet answered HTTP 413 for the size of what it was asked: a request it could not sign was not sent, and an answer it could not check is `NOT VERIFIED`. It is the wallet's limit, not a bad signature: tell the user what it says (it names the size); after a payment, as "Stopped with a message" above |
 | A 401 that persists | `"$PY" "$X402_DIR/cli.py" session --clear <server_url>`, then rerun the `auth` call (the helper already clears a stale session once); if the output names a record, run its printed `retry-payment` |
 | Verbose output | `"$PY" "$X402_DIR/cli.py" -v auth POST "<url>"`: the body is on stdout; the status line (`Response: <status> ...`), the headers and the labels are on stderr |
