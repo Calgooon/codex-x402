@@ -1,21 +1,32 @@
 # Changelog
 
-## 1.1.15
+## 1.1.16
 
-The Codex skill takes the x402 helper 1.1.15 (commit `e0df254aa294`), unchanged: the
-paying code is the helper's at that commit, byte for byte.
+The Codex skill takes the x402 helper 1.1.16 (commit `d29a784b7793`), unchanged: the
+paying code is the helper's at that commit, byte for byte. This entry is what the helper's
+1.1.15 and 1.1.16 bring together.
 
 - **A cap on what one call may cost.** `pay` and `upload` take `--max-sats <N>`, a whole number
-  of satoshis; `X402_MAX_SATS` is the same cap for a call that gives no flag, and the flag wins.
-  A price quoted above the cap stops the call before your wallet is asked to pay: one line says
-  the price and the cap, the JSON holds both as numbers (`quoted_sats`, `max_sats`), nothing is
-  paid and no payment record is left. Tell Codex your budget and it passes the cap; when a price
-  is above it, Codex tells you the price and asks.
+  of satoshis, and `X402_MAX_SATS` is a cap for every `pay` and `upload` of its environment:
+  both are read, and of the two the lower holds. A price quoted above the cap stops the call
+  before your wallet is asked to pay: one line says the price, the cap and which of the two
+  held, the JSON holds the price and the cap as numbers (`quoted_sats`, `max_sats`), nothing is
+  paid and no payment record is left. When a price is above a cap, Codex tells you the price
+  and asks.
+- **How Codex keeps a budget.** Tell Codex your budget in satoshis and it passes the cap. The
+  cap bounds one call, so over several calls Codex passes what is left of the budget, counting
+  what each paying run says it pays (`Paying <N> sats to <host>`). A budget in another money is
+  not converted, from a rate Codex remembers or from the seller's listing: Codex passes a cap
+  of 1 satoshi, which stops the call at any higher price and says that price in satoshis, tells
+  you it beside your budget and asks, or asks you for the cap in satoshis. `X402_MAX_SATS` is
+  yours: Codex never sets, changes or unsets it.
 - **A call that goes on from an earlier record makes no new payment**, so the cap does not apply
   to it, and it says so.
-- **A flag is its whole name.** `pay` and `upload` refuse, by name and before any request, a word
-  that begins with a dash and is no flag of theirs, and say which they take. Codex corrects the
-  command and keeps the cap.
+- **A flag is its whole name, and every word has a place.** `pay` and `upload` refuse, by name
+  and before any request, a word that begins with a dash and is no flag of theirs, and say which
+  they take. `pay`, `upload` and `execute-action` refuse the same way a word past their last
+  place (`pay` takes a method, an address and one body), so a cap written with no dashes, or a
+  body in several words, stops the run. Codex corrects the command and keeps the cap.
 - **A body that begins with a dash** is the one word after `--` (`pay POST <url> -- '-5'`). The
   cap stands before `--`; the word after it is sent as it stands.
 - **A wallet that cannot take a request for its size is said as that.** When your wallet answers
@@ -25,11 +36,13 @@ paying code is the helper's at that commit, byte for byte.
 - **An action's earlier requests are said as earlier.** A report that names the txid of an
   earlier request of the same action says it is that request's, in the run that asked and in
   every run after it.
-- **The offline smoke** also runs a `pay` with a cap below the stub door's price (it stops, and
-  the stub wallet is asked for no transaction) and a `pay` with a flag written another way (it
-  is refused, and no request reaches the door).
+- **The offline smoke** also runs a `pay` with a cap below the stub door's price, and one with
+  `X402_MAX_SATS` below it and a higher `--max-sats` (each stops, the stub wallet is asked for
+  no transaction, and the second names `X402_MAX_SATS`); and a `pay` with a flag written another
+  way, and one with a word past its body (each is refused, and no request reaches the door). It
+  runs with no cap from the maintainer's own environment.
 
-Records left by 1.1.7 to 1.1.14 in `~/.x402/` are read by 1.1.15. Update with
+Records left by 1.1.7 to 1.1.15 in `~/.x402/` are read by 1.1.16. Update with
 `git -C ~/.agents/skills/x402 pull --ff-only -q && ~/.agents/skills/x402/setup`.
 
 ## 1.1.14
