@@ -411,11 +411,13 @@ def cmd_pay(args):
 
 def cmd_retry_payment(args):
     """Present a saved payment again without creating a new transaction."""
+    from lib.payment import record_for
     try:
+        path = record_for(args.record)
         if args.sign_multipart is not None:
-            response = retry_payment(args.file, signing=args.sign_multipart)
+            response = retry_payment(path, signing=args.sign_multipart)
         else:
-            response = retry_payment(args.file, sign_whole=True if args.sign_multipart_whole else None)
+            response = retry_payment(path, sign_whole=True if args.sign_multipart_whole else None)
     except (PaymentError, OSError, ValueError) as exc:
         print_stop(exc)
         return 1
@@ -593,9 +595,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--pay-again", action="store_true",
         help="Buy this request again on purpose, past an earlier record of it that this "
              "command will not settle.")
+    p_pay.add_argument("--again", action="store_true", help=argparse.SUPPRESS)  # refused: _main
 
-    p_retry = subparsers.add_parser("retry-payment", help="Replay a saved payment.")
-    p_retry.add_argument("file", help="Saved payment JSON file.")
+    p_retry = subparsers.add_parser("retry-payment", help="Go on with a saved payment; never a new one.")
+    p_retry.add_argument(
+        "record", nargs="+", metavar="RECORD | METHOD URL [BODY] | ACTION",
+        help="A record's path, or in its place the arguments `pay` was given, or the action's "
+             "JSON `execute-action` was given: their record is found.")
+    p_retry.add_argument(
+        "--pay-again", "--again", action="store_true",
+        help="Taken with a copied command; changes nothing here.")
     p_retry.add_argument(
         "--sign-multipart-whole", action="store_true",
         help="Sign a multipart content type whole, boundary included (the reference's form); "
@@ -648,9 +657,24 @@ def main() -> int:
     return ended(_main)
 
 
+def _flags_first(argv: list) -> list:
+    """``argv`` with a purchase's bare flag before the command's words, wherever among them
+    it stood: argparse takes no words after a flag in their middle, as the script does."""
+    at = next((i for i, word in enumerate(argv) if word in ("pay", "retry-payment")), None)
+    if at is None:
+        return argv
+    words, flags = argv[at + 1:], ("--pay-again", "--again")
+    return [*argv[:at + 1], *(word for word in words if word in flags),
+            *(word for word in words if word not in flags)]
+
+
 def _main() -> int:
     parser = build_parser()
-    args = parser.parse_args()
+    args = parser.parse_args(_flags_first(sys.argv[1:]))
+    if args.command == "pay" and args.again:
+        from lib.payment import NOT_AGAIN
+        print_err("{}", own(NOT_AGAIN))
+        return 2                    # as argparse refuses a flag
 
     # --- Logging: one record, one line, through the helper's voice ---
     if args.verbose:

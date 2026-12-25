@@ -23,8 +23,13 @@ Steps, each a `python3 scripts/brc31_helpers.py ...` subprocess:
   execute, unread   an `execute-action` whose stdout nobody reads: exit 1, stderr says the
                     transaction WAS SENT, its txid, and not to execute it again, one createAction,
                     the action's record closed as sent with that txid
-  execute again     the same action run again, then `retry-payment` on its record: each says it
-                    WAS SENT with that txid, exit 1, no createAction
+  execute again     the same action run again, then `retry-payment` with the same action: each
+                    says it WAS SENT with that txid, exit 1, no createAction
+  cut off           a `pay` killed while its payment is on the way to the door, then
+                    `retry-payment` with the same arguments: that request's answer, paid by the
+                    transaction the record holds, no createAction, record closed
+  never made        `retry-payment` with a request never made: exit 1, the helper's line that
+                    there is no record of it, no createAction
   refused           a paid request whose answer is lost, then refused by the door
                     (409: it took the first send): one createAction, the record KEPT
   pay again         the same request run again: no second createAction, the record kept
@@ -40,8 +45,11 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.error
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,6 +115,38 @@ def unread(*args):
                               stderr=subprocess.PIPE, text=True, timeout=600)
     finally:
         os.close(writer)
+
+
+class Holding(BaseHTTPRequestHandler):
+    """In front of the door: a paid request is held, not passed on, until ``released``."""
+    arrived, released = threading.Event(), threading.Event()
+
+    def _pass_on(self):
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if "x-bsv-payment" in self.headers and not self.released.is_set():
+            self.arrived.set()
+            self.released.wait(60)
+            self.close_connection = True
+            return
+        try:
+            answer = urllib.request.urlopen(urllib.request.Request(
+                f"http://127.0.0.1:{DOOR}{self.path}", method=self.command, data=body or None,
+                headers={k: v for k, v in self.headers.items() if k.lower() != "host"}))
+        except urllib.error.HTTPError as refused:       # a 402 is an answer too
+            answer = refused
+        content = answer.read()
+        self.send_response_only(answer.status)
+        for name, value in answer.headers.items():
+            if name.lower() not in ("connection", "transfer-encoding", "content-length"):
+                self.send_header(name, value)
+        self.send_header("content-length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    do_GET = do_POST = _pass_on
+
+    def log_message(self, *_):
+        pass
 
 
 def records():
@@ -187,13 +227,46 @@ try:
 
     before = creates()  # the same action again, and its record asked: the wallet is not
     for name, args in (("a second run of the same action", ("execute-action", action)),
-                       ("retry-payment on an action's record",
-                        ("retry-payment", str(acts[0]) if acts else "none"))):
+                       ("retry-payment with the same action", ("retry-payment", action))):
         rc, out, _, _ = helper(*args)
         says = str((out or {}).get("message") or "")
         step(f"{name} does not ask the wallet", rc == 1 and creates() == before
              and f"The transaction WAS SENT: txid {sent}" in says,
              createAction=creates() - before, exit=rc, says=says[:300])
+
+    before = creates()  # cut off with the payment on its way; the same arguments finish it
+    holding = ThreadingHTTPServer(("127.0.0.1", 0), Holding)
+    holding.daemon_threads = True
+    threading.Thread(target=holding.serve_forever, daemon=True).start()
+    request = ("POST", f"http://127.0.0.1:{holding.server_port}/paid", '{"q":6}')
+    p = subprocess.Popen([sys.executable, str(HELPER), "pay", *request], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    held = Holding.arrived.wait(60)
+    p.kill()
+    p.wait()
+    Holding.released.set()
+    kept = records()
+    paid = json.loads(kept[0].read_text()).get("txid") if len(kept) == 1 else None
+    made = creates()
+    rc, out, _, err = helper("retry-payment", *request)
+    holding.shutdown()
+    try:
+        answered = json.loads((out or {}).get("body") or "{}")
+    except ValueError:
+        answered = {}
+    same = bool(paid) and (out or {}).get("payment", {}).get("txid") == paid
+    step("retry-payment with the arguments of a pay cut off returns its answer",
+         held and rc == 0 and made - before == 1 and creates() == made and same
+         and answered.get("echo") == {"q": 6} and not records(),
+         createAction=creates() - made, status=(out or {}).get("status"), same_txid=same,
+         echo=answered.get("echo"), err=err.strip()[-200:] if rc else "")
+
+    before = creates()
+    rc, out, _, _ = helper("retry-payment", "POST", f"{door}/paid", '{"q":"never made"}')
+    says = str((out or {}).get("message") or "")
+    step("retry-payment with a request never made stops", rc == 1 and creates() == before
+         and "This wallet has no record of this request here" in says and not records(),
+         createAction=creates() - before, exit=rc, says=says[:300])
 
     before = creates()
     urllib.request.urlopen(f"http://127.0.0.1:{CONTROL}/_arm").read()

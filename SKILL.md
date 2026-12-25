@@ -14,8 +14,8 @@ description: >
 
 ## x402: BSV micropayment client for Codex
 
-Version 1.1.12. The commands below run the x402 helper's own code, carried
-unchanged from the helper 1.1.12 (commit `4b38ae82268c`).
+Version 1.1.13. The commands below run the x402 helper's own code, carried
+unchanged from the helper 1.1.13 (commit `07fe7a086133`).
 
 ### Resolve the helper first
 
@@ -62,9 +62,9 @@ exited with code"). Print every result's `output` as it comes: the answer is giv
 `exec` says "Script running with cell ID", `wait` on that cell. **NEVER start the command again
 while it runs**; only one that ENDED without its answer is cut off. If Codex no longer knows the
 session and no exit code came, the command may still be running: do only what "Cut off" below
-says (`execute-action`: step 6). One that seems to hang is at work: it waits up to five minutes
-for the user to approve in the wallet, then (not `execute-action`) for the agent (often a wait
-it asked for), and if no final answer comes it asks what happened for up to about ten minutes more.
+says. One that seems to hang is at work: it waits up to five minutes for the user to approve in the
+wallet, then (not `execute-action`) for the agent (often a wait it asked for), and if no final
+answer comes it asks what happened for up to about ten minutes more.
 
 **Once a `pay` or `upload` has started, never run `pay` or `upload` again for that request on
 your own, however it ended (served, cut off, no output, a 401, any refusal).** Treat the
@@ -72,17 +72,19 @@ payment as made. A request already served or refunded is settled, so `pay` run a
 again. NEVER pass `--pay-again` on your own: it buys an unsettled request a second time, and
 only the user, asked in words, decides that. Instead:
 
-- **Cut off, "The answer could not be written out" on stderr, or a paid answer you no longer
-  have:** run `retry-payment` on the payment's record. It never pays: it goes on from the same
-  payment or, for a request already served, asks the agent for the copy it kept (x402agency.com
-  agents keep one for 24 hours). If there is none it says so: buying again is the user's to
-  decide. `pay` and `upload` print the command before the wallet is asked (`Paying <amount> to
-  <host>: the record is <path>; if this command is stopped, finish it with: <command>`). For an
-  upload, then run the `retry-upload` command it names. A cut-off `retry-payment` or
-  `retry-upload`: run it again. If nothing was printed: the record whose `url` is this request's and
-  whose `created_at` (seconds since 1970) is not before you started that command
-  (`ls -t ~/.x402/*/*.json`, newest first). An older one is another run's: do not use it. If there is
-  none, say that this run recorded no payment.
+- **Cut off** (or "The answer could not be written out" on stderr, or a paid answer you no longer
+  have): **run `retry-payment` with the same arguments `pay` took, or the same action JSON
+  `execute-action` took** (and the same `X402_WALLET_URL`, if you set one). It finds the record
+  itself, and never pays or asks the wallet for a transaction. The answer: give it to the user
+  (step 5). What it says of an action: step 6. The wallet, or the action, "has no record": tell the
+  user that nothing is known to have been paid for it (or asked of the wallet) here, and ask before
+  you pay or execute. It "cannot say whether it was paid for": tell the user that and STOP. Served,
+  and no copy kept (x402agency.com agents keep one for 24 hours): buying it again is the user's to
+  decide. Anything else: as "Stopped with a message". A cut-off `retry-payment` or `retry-upload`:
+  run it again.
+- **A cut-off `upload`:** run the `retry-payment` command it printed before the wallet was asked
+  (`Paying <amount> to <host>: ... finish it with: <command>`), then the `retry-upload` command that
+  names. Without that line, tell the user you cannot say whether it was paid for, and STOP.
 - **Stopped with a message:** run the command it names (`retry-payment`, `retry-upload`,
   `import-refund` or an `auth GET`), or do what its next-step sentence says, and report that
   sentence, the txid and the record's path to the user. If the command is one that asks the agent
@@ -104,7 +106,7 @@ and may not also be on stderr. Read both.
 | `"$PY" "$HELPER" discover <name_or_url>` | Endpoints, pricing, input schemas of one agent |
 | `"$PY" "$HELPER" auth <METHOD> <name_or_url> [body]` | Authenticated request, no payment |
 | `"$PY" "$HELPER" pay <METHOD> <name_or_url> [body] [--pay-again]` | Authenticated and paid request (handles the 402); takes up an open record of the same request instead of paying twice |
-| `"$PY" "$HELPER" retry-payment <record> [--sign-multipart off\|on\|auto]` | Present a recorded payment again, or one the wallet made after its answer was lost, or ask the agent what happened to it; for a request already served, get the answer the agent kept; never a new payment |
+| `"$PY" "$HELPER" retry-payment <METHOD> <name_or_url> [body]`, `retry-payment '<action-json>'` or `retry-payment <record>` `[--sign-multipart off\|on\|auto]` | Find the record of that request or action, then present its payment again, or one the wallet made after its answer was lost, or ask the agent what happened to it; for a request already served, get the answer the agent kept; for an action, say what is known; never a new payment |
 | `"$PY" "$HELPER" import-refund <record>` | Import a saved refund the wallet did not take (or two: `txid`, `also_taken_in`) |
 | `"$PY" "$HELPER" upload <file> [name_or_url] [retention_min] [--public-base URL]` | Pay for and upload a file (UHRP), return its public URL |
 | `"$PY" "$HELPER" retry-upload <record>` | Send a paid upload's file again to the place its payment bought, or give a stored file's result; never pays |
@@ -144,12 +146,8 @@ minutes; full `https://` URLs work and bypass it.
    user before `execute-action`. Never broadcast on your own. However it ends, read what the
    helper says: a `txid` in the JSON, or WAS SENT: done, tell the user the txid; NOT SENT: say so;
    MAY STILL BE SENT: tell the user what it says to do (reject any open request for it in the wallet,
-   look there for the transaction) and STOP. Under `noSend` it is made, not sent. Cut off with no
-   such words: `retry-payment` on this run's record in `ls -t ~/.x402/*/action-*.json` (the one
-   whose filename the helper printed, in whichever folder it now is; else the one whose
-   `action.description` is this action's and whose `created_at` is not before you started it) says
-   when the wallet was asked and what is known, and asks it nothing. If there is none, say that this
-   run recorded no request to the wallet, and STOP. NEVER pass `--again` on your own (a second
+   look there for the transaction) and STOP. Under `noSend` it is made, not sent. Cut off:
+   `retry-payment` with the same action JSON, as above. NEVER pass `--again` on your own (a second
    transaction, if the first was sent): only the user, asked in words, decides that.
 7. **Async jobs.** Poll `GET <agent>/status/<id>` with `auth` (or `pay`), never
    with plain `curl`: both import a deferred refund a door serves once.

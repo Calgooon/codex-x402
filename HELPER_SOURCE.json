@@ -1,15 +1,15 @@
 {
   "repository": "https://github.com/Calgooon/x402",
-  "commit": "4b38ae82268c4970c5a3a6a0b3c92c4664c2722e",
-  "version": "1.1.12",
+  "commit": "07fe7a0861339b343a5aeb3b0338b1c30dd3823a",
+  "version": "1.1.13",
   "files": {
     "cli.py": {
       "from": "skills/x402/cli.py",
-      "sha256": "78f9571fcb9afd03fc3f9683efd226fac94715ed28182a7cc9235554a7d28c2d"
+      "sha256": "90dd54e814525877846ada9698395633249dde0ed7a25a7b95377442ad8079e1"
     },
     "lib/CLAUDE.md": {
       "from": "skills/x402/lib/CLAUDE.md",
-      "sha256": "d57886d0e4b08880e309f9e89b39034413152fa94cd0865e01852d008b5cb81a"
+      "sha256": "35709b978264e6a4c2c9c6b54958ac99a79ac37cd485819b908999de0daa1ee9"
     },
     "lib/__init__.py": {
       "from": "skills/x402/lib/__init__.py",
@@ -17,7 +17,7 @@
     },
     "lib/action.py": {
       "from": "skills/x402/lib/action.py",
-      "sha256": "e004e577e755e0cf7dd2d9c3fb13c71dad63805bfccf8eb4aae06f0e3156e22c"
+      "sha256": "29079875425b801a37acb6a5f06b3575976bb26e31efbc51e5679b41de09a8c0"
     },
     "lib/auth_request.py": {
       "from": "skills/x402/lib/auth_request.py",
@@ -41,7 +41,7 @@
     },
     "lib/metanet.py": {
       "from": "skills/x402/lib/metanet.py",
-      "sha256": "9d1488b4c6a7605f7fdcf748d403dd3bd7c6d8b00d0f554780c1fdd0eb7696e3"
+      "sha256": "74970a408f827981050ef3ed19f1570985601c552538a3275b4679b2a8fcae0d"
     },
     "lib/nonce.py": {
       "from": "skills/x402/lib/nonce.py",
@@ -49,11 +49,11 @@
     },
     "lib/payment.py": {
       "from": "skills/x402/lib/payment.py",
-      "sha256": "9039ee480a037d4f11579b8fc084aa36652a6da6dd83f27f9a0e2477006783d5"
+      "sha256": "477e3115db8e6e7dccbfef584f5ddf8baaf01eeb60db3d276c073e1effb5435e"
     },
     "lib/payment_status.py": {
       "from": "skills/x402/lib/payment_status.py",
-      "sha256": "b03254311e09163d7117527b38ec469442cf0bb81a5270d90741b6b50e7f341e"
+      "sha256": "738c7357bd51f3bf88bb1da5827c93aaf5f94400db06f794a90faf9c98af6f34"
     },
     "lib/preflight.py": {
       "from": "skills/x402/lib/preflight.py",
@@ -85,11 +85,11 @@
     },
     "scripts/brc31_helpers.py": {
       "from": "skills/x402/scripts/brc31_helpers.py",
-      "sha256": "1a17834e8f3c4a9c89ea60ae7eb5a36828e6fb99bb32e316074217fc273c3cbe"
+      "sha256": "dab235716ad2962a2b928833393443a34b321f81e3c07860a5c80664af2298fc"
     },
     "upstream/CHANGELOG.md": {
       "from": "CHANGELOG.md",
-      "sha256": "d4fa6ee6d700028b440dc0fdeb93b4ebffeccde683dcc0ac65533d92c1fd7239"
+      "sha256": "6948835dcda0ed9e7ddb459c7382706f473af16e52b5f4fe9ca1a2b68ec5eee4"
     },
     "upstream/LICENSE": {
       "from": "LICENSE",
@@ -97,11 +97,11 @@
     },
     "upstream/README.md": {
       "from": "README.md",
-      "sha256": "5d972c2f62ade71832be4bb413cec7aea59cb846793bde688a268b465aa7eac5"
+      "sha256": "2d3bf0dcccb3f37ecb0169deac399e75a91733cbb768b1bfede5d9980f5ff24e"
     },
     "upstream/helper-SKILL.md": {
       "from": "skills/x402/SKILL.md",
-      "sha256": "749c080587a09fc3d7dab793bf88ac2f1499af3d2c005c9efc962fd07fa1fb93"
+      "sha256": "9f03c85d502d67514492ab8bfc9e1b990f84d3dad2dfadf6595bc06bc9b314c2"
     },
     "upstream/scripts/gen_services.py": {
       "from": "scripts/gen_services.py",
@@ -145,7 +145,7 @@
     },
     "upstream/tests/money_prose_allowed.json": {
       "from": "tests/money_prose_allowed.json",
-      "sha256": "69f3961335f45768961301380fb29d2a5b04b3e57ace01fc7c9f434594fa3040"
+      "sha256": "2671dff86f6928a6a8c26139cd43c989ec0eddf8115c9e72f1357d207e812a65"
     },
     "upstream/tests/multipart_vectors.json": {
       "from": "tests/multipart_vectors.json",
@@ -157,11 +157,15 @@
     },
     "upstream/tests/test_action_and_kept_copy.py": {
       "from": "tests/test_action_and_kept_copy.py",
-      "sha256": "64ce37666e2a7161f17188bbe6cb35895a397d6e03284b7d23fd32d49a25e80b"
+      "sha256": "2f753f8c10977324b3426e013517b8d89c65bbbc4a72ed2c6b5c4df99f697f14"
     },
     "upstream/tests/test_after_a_real_run.py": {
       "from": "tests/test_after_a_real_run.py",
       "sha256": "541b9f3a3f059b0993feb4290f675b9e64373469de8eefb74c89b95ba6c28f70"
+    },
+    "upstream/tests/test_answer_as_it_came.py": {
+      "from": "tests/test_answer_as_it_came.py",
+      "sha256": "94645c613b22bd415d6998fb39bccb4166b4cda7fccc6c1e08a72633ab2ac317"
     },
     "upstream/tests/test_answer_not_written.py": {
       "from": "tests/test_answer_not_written.py",
@@ -173,11 +177,15 @@
     },
     "upstream/tests/test_earlier_answer.py": {
       "from": "tests/test_earlier_answer.py",
-      "sha256": "b1098d35d0af1fb017e4988489c2d7088c9451031beb19ad8363666092969635"
+      "sha256": "55c41a203f3372218078b7f5930ebe3289ad334ac293b0cb871419748eae4d13"
     },
     "upstream/tests/test_every_ending.py": {
       "from": "tests/test_every_ending.py",
       "sha256": "c24a1048aca316f6371679329e43bd8af9abd2832476263e5f6450c315a10b07"
+    },
+    "upstream/tests/test_found_by_its_request.py": {
+      "from": "tests/test_found_by_its_request.py",
+      "sha256": "7455c0cbe00a84481d226a2cc540a81aca3ea5efacc7eef895e96e594df29034"
     },
     "upstream/tests/test_found_payment.py": {
       "from": "tests/test_found_payment.py",
@@ -209,7 +217,7 @@
     },
     "upstream/tests/test_money_words.py": {
       "from": "tests/test_money_words.py",
-      "sha256": "039223707b279ab6e43d76e9ec11b960bfa5d12a1767f2c4fbe42c011ee4be67"
+      "sha256": "76e01b2a870d339a4193930231696524c61a68eaa6e3e8b0a1683b4cc8cd18b7"
     },
     "upstream/tests/test_multipart_forms.py": {
       "from": "tests/test_multipart_forms.py",
@@ -237,7 +245,7 @@
     },
     "upstream/tests/test_payment_status.py": {
       "from": "tests/test_payment_status.py",
-      "sha256": "f783a2d8671221ccb9eee6d5db898066972665ae3aa547392ac8a0d7da48b11e"
+      "sha256": "85b4def3ed4a174f4fc91ffda70fae6f069db07d1a25b7d6907ad6d42200a3fa"
     },
     "upstream/tests/test_payment_status_fold.py": {
       "from": "tests/test_payment_status_fold.py",
@@ -265,7 +273,7 @@
     },
     "upstream/tests/test_reviewed_sequences.py": {
       "from": "tests/test_reviewed_sequences.py",
-      "sha256": "41a9fecd092174196b6dfb0165ba61e815a67c58377441258874fea18be691d2"
+      "sha256": "493531420e10db48fe49c1f125e4d9ff7187f30315778ffc53d64024a1e7df0e"
     },
     "upstream/tests/test_same_payment_first.py": {
       "from": "tests/test_same_payment_first.py",
