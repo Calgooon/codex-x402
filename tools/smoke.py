@@ -16,6 +16,11 @@ Steps, each a `python3 scripts/brc31_helpers.py ...` subprocess:
   auth              an unpaid request: a signed 402, no createAction
   pay               a paid request: a signed 200, said as served, exactly one createAction,
                     record closed
+  pay, capped       a paid request with `--max-sats` below the door's price: stopped before the
+                    wallet is asked to pay, the price and the cap in the JSON (`quoted_sats`,
+                    `max_sats`), no createAction, no record
+  pay, a flag it    a `pay` with a flag written another way (`--max-sat 1`): refused by name, no
+  does not know     request reaches the door, no createAction
   asked again       a `pay` served by a door that keeps its answers, then `retry-payment` with
                     the same arguments: that request's answer, no createAction, and when it was
                     paid for (`payment.paid_at`), which the `pay` itself does not print
@@ -121,16 +126,17 @@ def unread(*args):
         os.close(writer)
 
 
-class Holding(BaseHTTPRequestHandler):
-    """In front of the door: a paid request is held, not passed on, until ``released``."""
-    arrived, released = threading.Event(), threading.Event()
+class Front(BaseHTTPRequestHandler):
+    """In front of the door: every request that arrives is counted, then passed on."""
+    reached = 0
+
+    def held(self):
+        return False
 
     def _pass_on(self):
+        Front.reached += 1
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
-        if "x-bsv-payment" in self.headers and not self.released.is_set():
-            self.arrived.set()
-            self.released.wait(60)
-            self.close_connection = True
+        if self.held():
             return
         try:
             answer = urllib.request.urlopen(urllib.request.Request(
@@ -151,6 +157,27 @@ class Holding(BaseHTTPRequestHandler):
 
     def log_message(self, *_):
         pass
+
+
+class Holding(Front):
+    """A paid request is held, not passed on, until ``released``."""
+    arrived, released = threading.Event(), threading.Event()
+
+    def held(self):
+        if "x-bsv-payment" not in self.headers or self.released.is_set():
+            return False
+        self.arrived.set()
+        self.released.wait(60)
+        self.close_connection = True
+        return True
+
+
+def in_front(handler):
+    """A server of ``handler`` on a free port, in front of the door."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
 
 
 def records():
@@ -197,6 +224,33 @@ try:
          and "request was served" in str(pay.get("message")),
          status=(out or {}).get("status"), createAction=creates() - before, state=pay.get("state"),
          closed=len(closed))
+
+    counting = in_front(Front)  # the door's price is 100 sats; every request to it is counted
+    capped = ("POST", f"http://127.0.0.1:{counting.server_port}/paid", '{"q":8}')
+    before, reached = creates(), Front.reached
+    rc, out, _, _ = helper("pay", *capped, "--max-sats", "99")
+    out = out if isinstance(out, dict) else {}
+    says = str(out.get("message") or "")
+    step("pay with a cap below the price stops before the wallet is asked to pay",
+         rc == 1 and creates() == before and Front.reached > reached
+         and out.get("quoted_sats") == 100 and out.get("max_sats") == 99
+         and "quoted 100 sats" in says and "above the cap of 99 sats" in says
+         and "paid nothing" in says and not records()
+         and len(list((home / ".x402" / "closed").glob("*.json"))) == len(closed),
+         createAction=creates() - before, exit=rc, quoted_sats=out.get("quoted_sats"),
+         max_sats=out.get("max_sats"), requests_to_door=Front.reached - reached, says=says[:300])
+
+    before, reached = creates(), Front.reached  # the cap's flag written another way
+    rc, out, _, _ = helper("pay", *capped, "--max-sat", "1")
+    out = out if isinstance(out, dict) else {}
+    says = str(out.get("message") or "")
+    step("pay with a flag it does not know is refused before any request",
+         rc == 1 and out.get("error") == "UsageError" and 'knows no flag "--max-sat"' in says
+         and "this run made no request" in says and Front.reached == reached
+         and creates() == before and not records(),
+         createAction=creates() - before, exit=rc, requests_to_door=Front.reached - reached,
+         says=says[:300])
+    counting.shutdown()
 
     before = creates()  # the same arguments again: the kept answer, and when it was paid for
     request = ("POST", f"http://127.0.0.1:{KEEPING}/paid", '{"q":7}')
@@ -262,9 +316,7 @@ try:
              createAction=creates() - before, exit=rc, says=says[:300])
 
     before = creates()  # cut off with the payment on its way; the same arguments finish it
-    holding = ThreadingHTTPServer(("127.0.0.1", 0), Holding)
-    holding.daemon_threads = True
-    threading.Thread(target=holding.serve_forever, daemon=True).start()
+    holding = in_front(Holding)
     request = ("POST", f"http://127.0.0.1:{holding.server_port}/paid", '{"q":6}')
     p = subprocess.Popen([sys.executable, str(HELPER), "pay", *request], env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

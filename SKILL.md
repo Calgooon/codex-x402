@@ -14,8 +14,8 @@ description: >
 
 ## x402: BSV micropayment client for Codex
 
-Version 1.1.14. The commands below run the x402 helper's own code, carried
-unchanged from the helper 1.1.14 (commit `48dea3cf5fdd`).
+Version 1.1.15. The commands below run the x402 helper's own code, carried
+unchanged from the helper 1.1.15 (commit `e0df254aa294`).
 
 ### Resolve the helper first
 
@@ -28,10 +28,9 @@ HELPER="$X402_DIR/scripts/brc31_helpers.py"
 PY="$X402_DIR/.venv/bin/python"; [ -x "$PY" ] || PY=python3
 ```
 
-If `HELPER` does not exist, ask the user where the skill is installed. If
-`"$PY" -c "import requests"` fails, ask the user to run `"$X402_DIR/setup"`
-(it makes a virtual environment inside the skill folder); do not run
-`pip install` into the system Python.
+If `HELPER` does not exist, ask the user where the skill is installed. If `"$PY" -c "import requests"`
+fails, ask the user to run `"$X402_DIR/setup"` (it makes a virtual environment inside the skill
+folder); do not run `pip install` into the system Python.
 
 ### Sandbox
 
@@ -47,38 +46,36 @@ if it is refused). If a record cannot be written, the helper does not ask the wa
 Every wallet call goes to `X402_WALLET_URL` (default `http://localhost:3321`, MetaNet Client). For
 a headless wallet, prefix the command: `X402_WALLET_URL=http://127.0.0.1:<port> "$PY" "$HELPER" pay ...`.
 Sessions are cached per (server, wallet identity), so a switch of wallet gets a fresh handshake.
-Check MetaNet Client with
-`curl -s -H "Origin: http://localhost" http://localhost:3321/isAuthenticated`.
+Check MetaNet Client with `curl -s -H "Origin: http://localhost" http://localhost:3321/isAuthenticated`.
 
 ### Paid calls: the time limit, and never pay again
 
-**Run every `pay`, `retry-payment`, `upload`, `retry-upload` and `execute-action` to its own
-end.** If `exec_command` takes `timeout_ms`, give 3000000 (about 50 minutes; without it, 10
-seconds). If not (Codex's default), a long command comes back STILL RUNNING, with a `session_id`
-("Process running with session ID <n>"): keep that id, and poll that session (`write_stdin`, its
-`session_id`, no `chars`, `yield_time_ms` 300000) until a result has an `exit_code` ("Process
-exited with code"). Print every result's `output` as it comes: the answer is given once. If
-`exec` says "Script running with cell ID", `wait` on that cell. **NEVER start the command again
-while it runs**; only one that ENDED without its answer is cut off. If Codex no longer knows the
-session and no exit code came, the command may still be running: do only what "Cut off" below
-says. One that seems to hang is at work: it waits up to five minutes for the user to approve in the
-wallet, then (not `execute-action`) for the agent (often a wait it asked for), and if no final
-answer comes it asks what happened for up to about ten minutes more.
+**Run every `pay`, `retry-payment`, `upload`, `retry-upload` and `execute-action` to its own end.** If
+`exec_command` takes `timeout_ms`, give 3000000 (about 50 minutes; without it, 10 seconds). If not
+(Codex's default), a long command comes back STILL RUNNING, with a `session_id` ("Process running with
+session ID <n>"): keep that id, and poll that session (`write_stdin`, its `session_id`, no `chars`,
+`yield_time_ms` 300000) until a result has an `exit_code` ("Process exited with code"). Print every
+result's `output` as it comes: the answer is given once. If `exec` says "Script running with cell ID",
+`wait` on that cell. **NEVER start the command again while it runs**; only one that ENDED without its
+answer is cut off. If Codex no longer knows the session and no exit code came, the command may still be
+running: do only what "Cut off" below says. One that seems to hang is at work: it waits up to five
+minutes for the user to approve in the wallet, then (not `execute-action`) for the agent (often a wait
+it asked for), and if no final answer comes it asks what happened for up to about ten minutes more.
 
-**Once a `pay` or `upload` has started, never run `pay` or `upload` again for that request on
-your own, however it ended (served, cut off, no output, a 401, any refusal).** Treat the
-payment as made. A request already served or refunded is settled, so `pay` run again buys it
-again. NEVER pass `--pay-again` on your own: it buys an unsettled request a second time, and
-only the user, asked in words, decides that. Instead:
+**Once a `pay` or `upload` has started, never run `pay` or `upload` again for that request on your own,
+however it ended (served, cut off, no output, a 401, any refusal).** Treat the payment as made, unless
+it stopped for the cap (step 3) or says "this run made no request" (Troubleshooting). A request already
+served or refunded is settled, so `pay` run again buys it again. NEVER pass `--pay-again` on your own:
+it buys an unsettled request a second time, and only the user, asked in words, decides that. Instead:
 
 - **Cut off** (or "The answer could not be written out" on stderr, or a paid answer you no longer
   have): **run `retry-payment` with the same arguments `pay` took, or the same action JSON
   `execute-action` took** (and the same `X402_WALLET_URL`, if you set one). It finds the record
   itself, and never pays or asks the wallet for a transaction. What it says of an action: step 6.
-  - The answer comes with when it was paid for (`payment.paid_at`, in UTC, and `payment.paid_ago`).
-    If that is before you began the cut-off command (the `pay`, not a `retry-payment` after it), or
-    no time is given, it is the answer of an EARLIER purchase of the same request. If you cannot tell,
-    or its `payment.txid` is one you have already given the user, treat it as EARLIER. Show an EARLIER
+  - The answer comes with when it was paid for (`payment.paid_at`, in UTC, and `payment.paid_ago`). If
+    that is before you began the cut-off command (the `pay`, not a `retry-payment` after it), or no time
+    is given, it is the answer of an EARLIER purchase of the same request. If you cannot tell, or you
+    have already given the user the answer to its `payment.txid`, treat it as EARLIER. Show an EARLIER
     answer (it is the user's, and they may not have seen it), say so and when it was paid for, and that
     this helper knows of no newer payment; then ask before paying again. Otherwise give it (step 5).
   - "Let that run finish" (whichever command says it): another run of the same request is still
@@ -95,11 +92,11 @@ only the user, asked in words, decides that. Instead:
   (`Paying <amount> to <host>: ... finish it with: <command>`), then the `retry-upload` command that
   names. Without that line, tell the user you cannot say whether it was paid for, and STOP.
 - **Stopped with a message:** run the command it names (`retry-payment`, `retry-upload`,
-  `import-refund` or an `auth GET`), or do what its next-step sentence says, and report that
-  sentence, the txid and the record's path to the user. If the command is one that asks the agent
-  again LATER, do not run it at once: tell the user, and run it later. If it says that `pay`, or
-  only `--pay-again`, makes a new payment, tell the user what it said (a txid the wallet named, what
-  to look for there) and STOP: that is the user's to decide.
+  `import-refund` or an `auth GET`), or do what its next-step sentence says (after a stop for the cap:
+  step 3), and report that sentence, the txid and the record's path to the user. If the command is one
+  that asks the agent again LATER, do not run it at once: tell the user, and run it later. If it says
+  that `pay`, or only `--pay-again`, makes a new payment, tell the user what it said (a txid the wallet
+  named, what to look for there) and STOP: that is the user's to decide.
 
 ### Commands
 
@@ -113,10 +110,10 @@ JSON `message` on stdout, and may not also be on stderr. Read both.
 | `"$PY" "$HELPER" list` | List the agents in the x402agency.com registry |
 | `"$PY" "$HELPER" discover <name_or_url>` | Endpoints, pricing, input schemas of one agent |
 | `"$PY" "$HELPER" auth <METHOD> <name_or_url> [body]` | Authenticated request, no payment |
-| `"$PY" "$HELPER" pay <METHOD> <name_or_url> [body] [--pay-again]` | Authenticated and paid request (handles the 402); takes up an open record of the same request instead of paying twice |
+| `"$PY" "$HELPER" pay <METHOD> <name_or_url> [body] [--pay-again] [--max-sats N]` | Authenticated and paid request (handles the 402); takes up an open record of the same request instead of paying twice (no new payment, so no cap applies, and it says so); `--max-sats N`, or without it `X402_MAX_SATS`, caps the price of a new payment (step 3) |
 | `"$PY" "$HELPER" retry-payment <METHOD> <name_or_url> [body]`, `retry-payment '<action-json>'` or `retry-payment <record>` `[--sign-multipart off\|on\|auto]` | Find the record of that request or action, then present its payment again, or one the wallet made after its answer was lost, or ask the agent what happened to it; for a request already served, get the answer the agent kept; for an action, say what is known; never a new payment |
 | `"$PY" "$HELPER" import-refund <record>` | Import a saved refund the wallet did not take (or two: `txid`, `also_taken_in`) |
-| `"$PY" "$HELPER" upload <file> [name_or_url] [retention_min] [--public-base URL]` | Pay for and upload a file (UHRP), return its public URL |
+| `"$PY" "$HELPER" upload <file> [name_or_url] [retention_min] [--public-base URL] [--max-sats N]` | Pay for and upload a file (UHRP), return its public URL; the cap as for `pay` |
 | `"$PY" "$HELPER" retry-upload <record>` | Send a paid upload's file again to the place its payment bought, or give a stored file's result; never pays |
 | `"$PY" "$HELPER" identity` | The wallet's identity key |
 | `"$PY" "$HELPER" execute-action '<action-json>' [--again]` | Broadcast a pending action template once, after the user confirms; `--again` only on the user's word |
@@ -131,11 +128,16 @@ The handshake is automatic: never call it before `auth` or `pay`. Agent names (`
    against names, taglines and capabilities; do not assume which agent.
 2. **Discover.** Run `discover <agent>` for its endpoints, pricing and schemas.
 3. **Route.**
-   - endpoint with `auth: true` and no payment: `auth`
-   - endpoint with a satoshi price: `pay` (the user's request is the consent; typically a few cents)
-   - `auth: false`: plain `curl`, no skill needed
-4. **Call.** A JSON body is the fourth argument:
-   `"$PY" "$HELPER" pay POST <agent>/<endpoint> '{"key":"value"}'`
+   - endpoint with `auth: true` and no payment: `auth`; `auth: false`: plain `curl`, no skill needed
+   - endpoint with a satoshi price: `pay` (the user's request is the consent; typically a few cents).
+     To bound what a call may cost, pass `--max-sats <N>` (whole SATOSHIS, not dollars or cents) to
+     `pay` or `upload`: ALWAYS where the user gave a budget; for a budget in another money, pass a
+     number you are sure is low enough. A price quoted above N stops the run before the wallet is asked
+     to pay (`quoted_sats` and `max_sats` in the JSON): nothing is paid and no payment record is left.
+     TELL THE USER THE PRICE AND ASK; never raise or drop a cap on your own, whatever the message says.
+4. **Call.** A JSON body is the fourth argument; one that begins with a dash is the one word after `--`:
+   `"$PY" "$HELPER" pay POST <agent>/<endpoint> '{"key":"value"}'`, or `pay POST <url> -- '-5'`
+   The cap goes BEFORE `--`: the word after it is the body, whatever it looks like.
 5. **Present.** The output is `{status, verdict, headers, body}` and, after a payment, `payment`;
    `body` is a string that may hold JSON: parse it. Show image or video URLs, format text results,
    and read the outcome in `payment.state`:
@@ -202,9 +204,9 @@ multipart payment names `retry-payment --sign-multipart off|on|auto <record>`: r
 ### File uploads
 
 `"$PY" "$HELPER" upload ./report.pdf bsv-storage 525600` pays `bsv-storage`
-(`https://storage.x402agency.com`), uploads the bytes and returns `publicURL`
-on `https://files.x402agency.com`, and `hostedUntil`. `retention_min` defaults to one
-year. Pricing is $0.05 per GB-month with a 1,000-sat minimum.
+(`https://storage.x402agency.com`), uploads the bytes and returns `publicURL` on
+`https://files.x402agency.com`, and `hostedUntil`. `retention_min` defaults to one year. Pricing is
+$0.05 per GB-month with a 1,000-sat minimum.
 
 If it stops after the payment, run the `command` under `upload` in the JSON (`retry-upload <record>`;
 it never pays). If null, tell the user what the message says; buying another place is theirs to decide.
@@ -212,7 +214,6 @@ it never pays). If null, tell the user what the message says; buying another pla
 ### Examples
 
 ```bash
-"$PY" "$HELPER" list
 "$PY" "$HELPER" discover reader
 "$PY" "$HELPER" pay POST reader/read '{"url":"https://example.com"}'
 "$PY" "$HELPER" auth GET <agent>/status/<id>
@@ -226,13 +227,12 @@ it never pays). If null, tell the user what the message says; buying another pla
 | `No module named 'requests'`, or a Python error at import | The skill's environment is missing or too old: ask the user to run `"$X402_DIR/setup"` (it needs Python 3.9 or later, which a Mac has, and says how to get one) |
 | Sandbox refusal writing `~/.x402` or reaching localhost | Ask the user to approve the command outside the sandbox |
 | Payment error | Check the wallet for an approval prompt, or insufficient funds; then as "Stopped with a message" above |
+| A refusal that says "this run made no request" (`error` `UsageError`) | The helper could not read the command (a flag it does not know, a cap that is no whole number of satoshis, a `--` out of place) and stopped before any request: nothing was requested and nothing paid. Correct the command and run it; if it names `X402_MAX_SATS`, the user set that: ask. NEVER drop the cap to get past a refusal |
+| "Could not take a request this large", or the verdict `NOT VERIFIED` | The wallet answered HTTP 413 for the size of what it was asked: a request it could not sign was not sent, and an answer it could not check is `NOT VERIFIED`. It is the wallet's limit, not a bad signature: tell the user what it says (it names the size); after a payment, as "Stopped with a message" above |
 | A 401 that persists | `"$PY" "$X402_DIR/cli.py" session --clear <server_url>`, then rerun the `auth` call (the helper already clears a stale session once); if the output names a record, run its printed `retry-payment` |
 | Verbose output | `"$PY" "$X402_DIR/cli.py" -v auth POST "<url>"`: the body is on stdout; the status line (`Response: <status> ...`), the headers and the labels are on stderr |
 
 The helper's own notes on every module are in `lib/CLAUDE.md`; the answer table it keys on is in
 `upstream/README.md` ("What the helper does with each answer", "What happened to my payment").
-
-### Protocols
-
-[BRC-31](https://brc.dev/31) mutual authentication, [BRC-29](https://brc.dev/29) payments,
+Protocols: [BRC-31](https://brc.dev/31) mutual authentication, [BRC-29](https://brc.dev/29) payments,
 [BRC-105](https://brc.dev/105) multipart transport, [BRC-100](https://brc.dev/100) wallet interface.

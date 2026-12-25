@@ -386,6 +386,7 @@ def cmd_pay(args):
             url=url,
             body=body,
             pay_again=args.pay_again,
+            max_sats=args.max_sats,
         )
     except PaymentError as e:
         print_stop(e, payment=True)
@@ -437,6 +438,7 @@ def cmd_upload(args):
             retention_minutes=args.retention,
             public_base=args.public_base,
             pay_again=args.pay_again,
+            max_sats=args.max_sats,
         )
     except UploadError as e:
         print_stop(e)
@@ -472,6 +474,10 @@ def _uploaded(result: dict) -> int:
 # ---------------------------------------------------------------------------
 # Argument parsing
 # ---------------------------------------------------------------------------
+
+CAP_HELP = ("A cap on this call's price: when the door quotes more than N satoshis, stop "
+            "before the wallet is asked (default: X402_MAX_SATS; with neither, no cap).")
+
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the CLI argument parser with subcommands."""
@@ -575,6 +581,7 @@ def build_parser() -> argparse.ArgumentParser:
     # --- pay ---
     p_pay = subparsers.add_parser(
         "pay",
+        allow_abbrev=False,         # a flag is its whole name, as the script reads it
         help="BRC-31 auth + BRC-29 payment request (handles 402).",
     )
     p_pay.add_argument(
@@ -589,12 +596,14 @@ def build_parser() -> argparse.ArgumentParser:
         "body",
         nargs="?",
         default=None,
-        help="Request body (JSON string). Optional.",
+        help="Request body (JSON string). Optional. One that begins with a dash goes last, "
+             "after --.",
     )
     p_pay.add_argument(
         "--pay-again", action="store_true",
         help="Buy this request again on purpose, past an earlier record of it that this "
              "command will not settle.")
+    p_pay.add_argument("--max-sats", default=None, metavar="N", help=CAP_HELP)
     p_pay.add_argument("--again", action="store_true", help=argparse.SUPPRESS)  # refused: _main
 
     p_retry = subparsers.add_parser("retry-payment", help="Go on with a saved payment; never a new one.")
@@ -605,6 +614,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_retry.add_argument(
         "--pay-again", "--again", action="store_true",
         help="Taken with a copied command; changes nothing here.")
+    p_retry.add_argument("--max-sats", default=None, metavar="N",
+                         help="Taken with a copied command; changes nothing here.")
     p_retry.add_argument(
         "--sign-multipart-whole", action="store_true",
         help="Sign a multipart content type whole, boundary included (the reference's form); "
@@ -618,6 +629,7 @@ def build_parser() -> argparse.ArgumentParser:
     # --- upload ---
     p_up = subparsers.add_parser(
         "upload",
+        allow_abbrev=False,
         help="UHRP file upload (pay /upload + PUT bytes + derive public URL).",
     )
     p_up.add_argument("file", help="Path to the file to upload.")
@@ -640,6 +652,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--pay-again", action="store_true",
         help="Buy this upload again on purpose, past an earlier record of it that this "
              "command will not settle.")
+    p_up.add_argument("--max-sats", default=None, metavar="N", help=CAP_HELP)
 
     p_again = subparsers.add_parser(
         "retry-upload", help="Send the file of a saved upload again to the same place.")
@@ -657,24 +670,82 @@ def main() -> int:
     return ended(_main)
 
 
+def _marked(argv: list) -> tuple:
+    """(``argv`` up to the first ``--`` of a `pay` or a `retry-payment`, the words after it
+    or None, the command): the body's mark, read as the script reads it
+    (``payment.marked_body``).  Any other command's ``argv`` whole: its ``--`` is the
+    parser's."""
+    at = next((i for i, word in enumerate(argv) if not word.startswith("-")), None)
+    if at is None or argv[at] not in ("pay", "retry-payment"):
+        return argv, None, None
+    from lib.payment import marked_body
+    words, after = marked_body(argv[at + 1:])
+    return [*argv[:at + 1], *words], after, argv[at]
+
+
 def _flags_first(argv: list) -> list:
-    """``argv`` with a purchase's bare flag before the command's words, wherever among them
-    it stood: argparse takes no words after a flag in their middle, as the script does."""
-    at = next((i for i, word in enumerate(argv) if word in ("pay", "retry-payment")), None)
+    """``argv`` with a purchase's flags before the command's words, wherever among them
+    they stood: argparse takes no words after a flag in their middle, as the script does."""
+    at = next((i for i, word in enumerate(argv)
+               if word in ("pay", "retry-payment", "upload")), None)
     if at is None:
         return argv
-    words, flags = argv[at + 1:], ("--pay-again", "--again")
+    from lib.payment import MAX_SATS_FLAG, cap_words
+    words, given = cap_words(argv[at + 1:])
+    flags = () if argv[at] == "upload" else ("--pay-again", "--again")   # an upload's: the cap
     return [*argv[:at + 1], *(word for word in words if word in flags),
+            *([] if given is None else [MAX_SATS_FLAG + "=" + given]),
             *(word for word in words if word not in flags)]
 
 
+def _known_words(argv: list, after=None) -> None:
+    """Refuse a word of a `pay` or an `upload` that begins with a dash and is no flag it
+    knows, as the script does (``payment.known_words``; ``after``: the words after `pay`'s
+    ``--``).  The parser's own marks are no such word: ``-h``, ``--help``, and an
+    `upload`'s first ``--``, after which it reads no flags."""
+    at = next((i for i, word in enumerate(argv) if not word.startswith("-")), None)
+    if at is None or argv[at] not in ("pay", "upload"):
+        return
+    from lib.payment import cap_words, known_words
+    command, rest, base = argv[at], cap_words(argv[at + 1:])[0], None
+    if "--" in rest:
+        rest.remove("--")
+    if command == "upload" and "--public-base" in rest:
+        i = rest.index("--public-base")
+        base = rest[i + 1] if i + 1 < len(rest) else None       # none: the parser says so
+        del rest[i:i + 2]
+    flags = ("--pay-again", "-h", "--help", *(("--again",) if command == "pay" else ()))
+    known_words(command, [word for word in rest if word not in flags and not (
+        command == "upload" and word.startswith("--public-base="))], base, after)
+
+
 def _main() -> int:
+    from lib.payment import BODY_MARK, UsageError
+    argv, after, marked = _marked(sys.argv[1:])
+    try:
+        _known_words(argv, after)
+    except UsageError as refused:
+        print_err("{}", refused)
+        return 2                    # as argparse refuses a flag
     parser = build_parser()
-    args = parser.parse_args(_flags_first(sys.argv[1:]))
+    if marked == "pay" and after is not None:
+        args = parser.parse_args(_flags_first(argv))
+        args.body = after[0]        # the one word after --, as it stands
+    else:                           # a `retry-payment`'s words after -- are its record's
+        args = parser.parse_args([*_flags_first(argv), *([BODY_MARK, *after] if after else [])])
+        if after:                   # the mark stays, for ``record_for``
+            args.record = [*args.record[:-len(after)], BODY_MARK, *after]
     if args.command == "pay" and args.again:
         from lib.payment import NOT_AGAIN
         print_err("{}", own(NOT_AGAIN))
         return 2                    # as argparse refuses a flag
+    if args.command in ("pay", "upload"):
+        from lib.payment import spending_cap
+        try:                        # the flag's cap, else the environment's: read before any request
+            args.max_sats = spending_cap(args.max_sats)
+        except UsageError as refused:
+            print_err("{}", refused)
+            return 2
 
     # --- Logging: one record, one line, through the helper's voice ---
     if args.verbose:

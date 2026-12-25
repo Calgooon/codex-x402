@@ -1,15 +1,15 @@
 {
   "repository": "https://github.com/Calgooon/x402",
-  "commit": "48dea3cf5fdd188e356c3c0d3198c81875fce50d",
-  "version": "1.1.14",
+  "commit": "e0df254aa294738a0437dd054364e9b1d01e3cf7",
+  "version": "1.1.15",
   "files": {
     "cli.py": {
       "from": "skills/x402/cli.py",
-      "sha256": "ce3a5f27ed7fe49d67827503d4edb077fb1c4822b9f3d5db50cef0051df971f3"
+      "sha256": "f26c466bcc029e070341062254d7dcce5b9d882349c048721346f0e6dc885d53"
     },
     "lib/CLAUDE.md": {
       "from": "skills/x402/lib/CLAUDE.md",
-      "sha256": "080cc9af463fa5573b246064f24fe58f88a162a971e2a54509f51268889799d2"
+      "sha256": "afe24850bc625a8b6ab66cfb3535565762439787411fed040a2337a1e37fc908"
     },
     "lib/__init__.py": {
       "from": "skills/x402/lib/__init__.py",
@@ -17,11 +17,11 @@
     },
     "lib/action.py": {
       "from": "skills/x402/lib/action.py",
-      "sha256": "103f43975e3bc02f02e4ef999ab90d7981d9e338fa40c834d8c907677386066c"
+      "sha256": "0b50950ff2393878dd8ab0faa7667b9a13d28696786b2248aa93b338e9383f8b"
     },
     "lib/auth_request.py": {
       "from": "skills/x402/lib/auth_request.py",
-      "sha256": "5d0705b3eb6ce90eb362bf11e987047deecb0ad0bf883d1633eefdde4ed81aa8"
+      "sha256": "231b7a70c443b7aa7a91f58e9a8fc81cd14060218b5176b831a6b6cfc471ff14"
     },
     "lib/beef.py": {
       "from": "skills/x402/lib/beef.py",
@@ -41,7 +41,7 @@
     },
     "lib/metanet.py": {
       "from": "skills/x402/lib/metanet.py",
-      "sha256": "74970a408f827981050ef3ed19f1570985601c552538a3275b4679b2a8fcae0d"
+      "sha256": "77decb33f6f99a25e474fd7f75bda02f61a43726d4057b4cccf66e95abea3f92"
     },
     "lib/nonce.py": {
       "from": "skills/x402/lib/nonce.py",
@@ -49,7 +49,7 @@
     },
     "lib/payment.py": {
       "from": "skills/x402/lib/payment.py",
-      "sha256": "d4dd09227b7fc22124d6360a80dd315aaf1215f31e0d3526913a97295120c844"
+      "sha256": "358c91e75943a5049e458d7854ab754bb9c82b0076b5aa53fc89749f5870cee4"
     },
     "lib/payment_status.py": {
       "from": "skills/x402/lib/payment_status.py",
@@ -77,7 +77,7 @@
     },
     "lib/upload.py": {
       "from": "skills/x402/lib/upload.py",
-      "sha256": "b7a4dedf14a2b138c871ff6420032c2652d7d5c7863f81a5367a814b1534f73f"
+      "sha256": "7ca7664f67d3adbaca37f176d0317e56f5fd07e3d6c75df08987968610ddce2e"
     },
     "requirements.txt": {
       "from": "skills/x402/requirements.txt",
@@ -85,11 +85,11 @@
     },
     "scripts/brc31_helpers.py": {
       "from": "skills/x402/scripts/brc31_helpers.py",
-      "sha256": "dab235716ad2962a2b928833393443a34b321f81e3c07860a5c80664af2298fc"
+      "sha256": "377646f106a214f544a557dc9114f69a911ced6c35d9b24fc26ca98cdebad184"
     },
     "upstream/CHANGELOG.md": {
       "from": "CHANGELOG.md",
-      "sha256": "c402c977a0ccc39ffb6e4e9072d7582cdffcb22901643e68b568bce6f29acec3"
+      "sha256": "4d78884a7b1a47cea12224fc82791c74dc67b9a6f766028d874e668ca15c623b"
     },
     "upstream/LICENSE": {
       "from": "LICENSE",
@@ -97,11 +97,11 @@
     },
     "upstream/README.md": {
       "from": "README.md",
-      "sha256": "5d0f2ef0688d0580f0ad53004145e44859f2016235ff9cd87a391452d4f0da5b"
+      "sha256": "6121cd7ed3a883a9057a983d82063b5efd4580d093fae4fc123c01bf1ddd142b"
     },
     "upstream/helper-SKILL.md": {
       "from": "skills/x402/SKILL.md",
-      "sha256": "c8b883c4c84e77b910190c8e0c8f4466c33cebc67715df1e5350b5fbddc17afb"
+      "sha256": "d19ba257f747eb12b4e2a3d7c87c1f1f35f725a980fdc33e210cf11176b39d61"
     },
     "upstream/scripts/gen_services.py": {
       "from": "scripts/gen_services.py",
@@ -145,7 +145,7 @@
     },
     "upstream/tests/money_prose_allowed.json": {
       "from": "tests/money_prose_allowed.json",
-      "sha256": "2671dff86f6928a6a8c26139cd43c989ec0eddf8115c9e72f1357d207e812a65"
+      "sha256": "d45b50b7df50f522ad380707b0c7b8bd88aa165705bb1549ef889e48e7d6b1aa"
     },
     "upstream/tests/multipart_vectors.json": {
       "from": "tests/multipart_vectors.json",
@@ -183,6 +183,10 @@
       "from": "tests/test_every_ending.py",
       "sha256": "c24a1048aca316f6371679329e43bd8af9abd2832476263e5f6450c315a10b07"
     },
+    "upstream/tests/test_exact_statements.py": {
+      "from": "tests/test_exact_statements.py",
+      "sha256": "f7539066ebf1e458b0bdd12a2d2b520bd62eb3be449b49dedac314d509653ef1"
+    },
     "upstream/tests/test_found_by_its_request.py": {
       "from": "tests/test_found_by_its_request.py",
       "sha256": "7455c0cbe00a84481d226a2cc540a81aca3ea5efacc7eef895e96e594df29034"
@@ -207,6 +211,10 @@
       "from": "tests/test_last_fold.py",
       "sha256": "b50f3c3f45468aa5163895dbffedc0fa3dc2dacb9fbf6ca66130dc2bd8fead4d"
     },
+    "upstream/tests/test_max_sats.py": {
+      "from": "tests/test_max_sats.py",
+      "sha256": "0232766ea3cfbd3f65a7d4a0cc07f83308efde9ebf3a02ed139e472dc9cc9d71"
+    },
     "upstream/tests/test_money_prose_sites.py": {
       "from": "tests/test_money_prose_sites.py",
       "sha256": "e3223d801fa3e12271ef62575b1662c977e531a5dadd4215aa3a3fc959c09ae4"
@@ -217,7 +225,7 @@
     },
     "upstream/tests/test_money_words.py": {
       "from": "tests/test_money_words.py",
-      "sha256": "c56e8b22daf8218e8a56b378c1d1b826d618c75cbe496ce5901e39b1896d3fcb"
+      "sha256": "60036f5dd0c27e454c81d6527740e39aeae3f8bc0e102ff2efa70e8880c8eb7a"
     },
     "upstream/tests/test_multipart_forms.py": {
       "from": "tests/test_multipart_forms.py",
@@ -229,7 +237,7 @@
     },
     "upstream/tests/test_one_answer_folds.py": {
       "from": "tests/test_one_answer_folds.py",
-      "sha256": "bd555b6916d541a2a17bfaef39078ca01dce2b988b5d5617316258ec34e08f71"
+      "sha256": "9cc8261edcb3e5ade168a3af3caf75a58d56b338ef86678fd18494b6e0a1e8b3"
     },
     "upstream/tests/test_one_payment.py": {
       "from": "tests/test_one_payment.py",
@@ -305,7 +313,7 @@
     },
     "upstream/tests/test_upload_registry.py": {
       "from": "tests/test_upload_registry.py",
-      "sha256": "f12be64a81a0877649972e47a6315c88a2a866cae8c98d606c579e6ab545ba69"
+      "sha256": "d6e6562724e6a84e8c77ba54dfe1666284c7436b6f0fe2f472cb44f4ce9177f8"
     },
     "upstream/tests/test_waits_receipts_and_sent.py": {
       "from": "tests/test_waits_receipts_and_sent.py",
