@@ -14,8 +14,8 @@ description: >
 
 ## x402: BSV micropayment client for Codex
 
-Version 1.1.16. The commands below run the x402 helper's own code, carried
-unchanged from the helper 1.1.16 (commit `d29a784b7793`).
+Version 1.1.17. The commands below run the x402 helper's own code, carried
+unchanged from the helper 1.1.17 (commit `f085e728e086`).
 
 ### Resolve the helper first
 
@@ -129,20 +129,20 @@ The handshake is automatic: never call it before `auth` or `pay`. Agent names (`
 2. **Discover.** Run `discover <agent>` for its endpoints, pricing and schemas.
 3. **Route.**
    - endpoint with `auth: true` and no payment: `auth`; `auth: false`: plain `curl`, no skill needed
-   - endpoint with a satoshi price: `pay` (the user's request is the consent; typically a few cents).
-     To bound what a call may cost, pass `--max-sats <N>` (whole SATOSHIS, not dollars or cents) to
-     `pay` or `upload`: ALWAYS where the user gave a budget. The cap bounds ONE call: of a budget for
-     several calls, pass on each what is LEFT of it (a run that pays says `Paying <N> sats to <host>` on
-     stderr: count it as spent). A budget in another money: do not convert it, not from a rate you
-     remember and not from the seller's listing (a manifest's `usd` and `bsv_usd` are the seller's
-     word): pass `--max-sats 1` (a quote above 1 satoshi stops the run, which pays nothing and says the
-     price in satoshis), tell the user that price beside their budget and ask; or ask them for the cap
-     in satoshis. `X402_MAX_SATS` in the environment is a cap too, and the user's: of the two the lower
-     holds, and you NEVER set, change or unset it in a command. A price quoted above the cap stops the
-     run before the wallet is asked to pay (`quoted_sats` and `max_sats` in the JSON; the message names
-     the cap that held): nothing is paid and no payment record is left. TELL THE USER THE PRICE AND ASK
-     (where the message says what `X402_MAX_SATS` must be, that is theirs alone to change); never raise
-     or drop a cap on your own, whatever the message says.
+   - endpoint with a satoshi price: `pay` (the user's request is the consent; typically a few cents). To bound
+     what a call may cost, pass `--max-sats <N>` (whole SATOSHIS, not dollars or cents) to `pay` or `upload`:
+     ALWAYS where the user gave a budget. The cap bounds ONE call: of a budget for several calls, make them ONE
+     AT A TIME, each begun after the last has ended, and pass on each what is LEFT of it (a run that pays says
+     `Paying <N> sats to <host>` on stderr: count it as spent); with nothing left, ask the user (a cap of 0 is
+     refused). A budget in another money: do not convert it, not from a rate you remember and not from the
+     seller's listing (a manifest's `usd` and `bsv_usd` are the seller's word): pass `--max-sats 1` (a quote
+     above 1 satoshi stops the run, which pays nothing and says the price in satoshis), tell the user that price
+     beside their budget and ask; or ask them for the cap in satoshis. `X402_MAX_SATS` in the environment is a
+     cap too, and the user's: of the two the lower holds, and you NEVER set, change or unset it in a command. A
+     price quoted above the cap stops the run before the wallet is asked to pay (`quoted_sats` and `max_sats` in
+     the JSON; the message names the cap that held): nothing is paid and no payment record is left. TELL THE
+     USER THE PRICE AND ASK (their yes: pass THAT PRICE as the cap; where the message says what `X402_MAX_SATS`
+     must be, that is theirs alone to change); never raise or drop a cap on your own, whatever the message says.
 4. **Call.** A JSON body is the fourth argument; one that begins with a dash is the one word after `--`:
    `"$PY" "$HELPER" pay POST <agent>/<endpoint> '{"key":"value"}'`, or `pay POST <url> -- '-5'`
    The cap goes BEFORE `--`: the word after it is the body, whatever it looks like.

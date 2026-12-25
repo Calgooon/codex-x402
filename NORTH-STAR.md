@@ -39,5 +39,5 @@ The helper's full reference check runs on the carried files by hand: `python3 to
 
 ## What it never does
 - Paying is never fixed here. A fix goes to the helper, and is then carried.
-- The skill tells Codex to leave the choice to buy again (`--pay-again`), or to ask the wallet for an action again (`--again`), to the user, and the choice to pay a price above a cap (`--max-sats`): Codex tells the user the price and asks. `X402_MAX_SATS` is the user's: the skill tells Codex never to set, change or unset it. A request already served or refunded is settled: buying it again is a new purchase.
+- The skill tells Codex to leave the choice to buy again (`--pay-again`), or to ask the wallet for an action again (`--again`), to the user, and the choice to pay a price above a cap (`--max-sats`): Codex tells the user the price and asks. The helper's cap bounds one call: a budget over several calls is kept by the skill's words, which tell Codex to make the calls one at a time, each begun after the last has ended, and to pass on each what is left of it. `X402_MAX_SATS` is the user's: the skill tells Codex never to set, change or unset it. A request already served or refunded is settled: buying it again is a new purchase.
 - Setup never installs into the system Python. When Codex's sandbox refuses a command, the skill tells Codex to ask the user to approve it.

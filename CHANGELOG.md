@@ -1,10 +1,10 @@
 # Changelog
 
-## 1.1.16
+## 1.1.17
 
-The Codex skill takes the x402 helper 1.1.16 (commit `d29a784b7793`), unchanged: the
+The Codex skill takes the x402 helper 1.1.17 (commit `f085e728e086`), unchanged: the
 paying code is the helper's at that commit, byte for byte. This entry is what the helper's
-1.1.15 and 1.1.16 bring together.
+1.1.15, 1.1.16 and 1.1.17 bring together.
 
 - **A cap on what one call may cost.** `pay` and `upload` take `--max-sats <N>`, a whole number
   of satoshis, and `X402_MAX_SATS` is a cap for every `pay` and `upload` of its environment:
@@ -12,14 +12,16 @@ paying code is the helper's at that commit, byte for byte. This entry is what th
   before your wallet is asked to pay: one line says the price, the cap and which of the two
   held, the JSON holds the price and the cap as numbers (`quoted_sats`, `max_sats`), nothing is
   paid and no payment record is left. When a price is above a cap, Codex tells you the price
-  and asks.
+  and asks, and after your yes passes that price as the cap.
 - **How Codex keeps a budget.** Tell Codex your budget in satoshis and it passes the cap. The
-  cap bounds one call, so over several calls Codex passes what is left of the budget, counting
-  what each paying run says it pays (`Paying <N> sats to <host>`). A budget in another money is
-  not converted, from a rate Codex remembers or from the seller's listing: Codex passes a cap
-  of 1 satoshi, which stops the call at any higher price and says that price in satoshis, tells
-  you it beside your budget and asks, or asks you for the cap in satoshis. `X402_MAX_SATS` is
-  yours: Codex never sets, changes or unsets it.
+  helper's cap bounds one call: a budget over several calls is kept by the skill's words, by
+  which Codex makes the calls one at a time, each begun after the last has ended, and passes on
+  each what is left of the budget, counting what each paying run says it pays
+  (`Paying <N> sats to <host>`); with nothing left it asks you. A budget in another money is not
+  converted, from a rate Codex remembers or from the seller's listing: Codex passes a cap of 1
+  satoshi, which stops the call at any higher price and says that price in satoshis, tells you
+  it beside your budget and asks, or asks you for the cap in satoshis. `X402_MAX_SATS` is yours:
+  Codex never sets, changes or unsets it.
 - **A call that goes on from an earlier record makes no new payment**, so the cap does not apply
   to it, and it says so.
 - **A flag is its whole name, and every word has a place.** `pay` and `upload` refuse, by name
@@ -42,7 +44,7 @@ paying code is the helper's at that commit, byte for byte. This entry is what th
   way, and one with a word past its body (each is refused, and no request reaches the door). It
   runs with no cap from the maintainer's own environment.
 
-Records left by 1.1.7 to 1.1.15 in `~/.x402/` are read by 1.1.16. Update with
+Records left by 1.1.7 to 1.1.16 in `~/.x402/` are read by 1.1.17. Update with
 `git -C ~/.agents/skills/x402 pull --ff-only -q && ~/.agents/skills/x402/setup`.
 
 ## 1.1.14
