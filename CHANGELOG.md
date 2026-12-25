@@ -1,26 +1,31 @@
 # Changelog
 
-## 1.1.13
+## 1.1.14
 
-The Codex skill takes the x402 helper 1.1.13 (commit `07fe7a086133`), unchanged: the
+The Codex skill takes the x402 helper 1.1.14 (commit `48dea3cf5fdd`), unchanged: the
 paying code is the helper's at that commit, byte for byte.
 
-- **After a cut-off, Codex says the same thing again.** `retry-payment` takes the very
-  arguments `pay` took, or the very JSON `execute-action` took. The helper finds that
-  request's or that action's own record, open or closed, brings back the answer or says what is
-  known, and never makes a payment or asks your wallet for a transaction.
-- **A request with no record is said in one line,** and Codex asks you before it pays.
+- **After a cut-off, one command finds the record.** `retry-payment` takes the very arguments
+  `pay` took, or the very JSON `execute-action` took. The helper finds that request's or that
+  action's own record, open or closed, brings back the answer or says what is known, and never
+  makes a payment or asks your wallet for a transaction. With no record it says so in one line,
+  and Codex asks you before it pays.
+- **An answer given again says when it was paid for.** The JSON holds `paid_at` and `paid_ago`,
+  and the message begins with them. When that is before the call that was cut off, Codex tells you
+  it is an earlier purchase's answer, and asks before it pays again. What is known of an action
+  says when your wallet was asked, and names a txid as its own only when it is that request's.
+- **A run still going is seen.** While another run of the same request is at work,
+  `retry-payment` says to let that run finish, and Codex waits and asks again.
 - **A paid answer's text is the agent's.** An answer given again is the text the agent's signed
   answer holds: a string keeps its quotes, a number its digits.
 - **A closed record keeps two digests** that let the same request from the same wallet find it,
   for the 30 days it is kept, and never the request's body.
-- **SKILL.md is shorter.** One instruction after any cut-off, and what to do with each thing the
-  helper can say.
-- **The offline smoke** also stops a `pay` whose payment is on its way and runs `retry-payment`
-  with the same arguments, runs it with a request never made, and with an action's JSON: the stub
-  wallet is asked for no transaction.
+- **The offline smoke** also finishes a `pay` stopped with its payment on the way, asks again for
+  an answer already given and checks that it says when it was paid for, and runs `retry-payment`
+  with a request never made and with an action's JSON: the stub wallet is asked for no
+  transaction.
 
-Records left by 1.1.7 to 1.1.12 in `~/.x402/` are read by 1.1.13. Update with
+Records left by 1.1.7 to 1.1.13 in `~/.x402/` are read by 1.1.14. Update with
 `git -C ~/.agents/skills/x402 pull --ff-only -q && ~/.agents/skills/x402/setup`.
 
 ## 1.1.12

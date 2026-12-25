@@ -14,8 +14,8 @@ description: >
 
 ## x402: BSV micropayment client for Codex
 
-Version 1.1.13. The commands below run the x402 helper's own code, carried
-unchanged from the helper 1.1.13 (commit `07fe7a086133`).
+Version 1.1.14. The commands below run the x402 helper's own code, carried
+unchanged from the helper 1.1.14 (commit `48dea3cf5fdd`).
 
 ### Resolve the helper first
 
@@ -44,11 +44,10 @@ if it is refused). If a record cannot be written, the helper does not ask the wa
 
 ### Wallet
 
-Every wallet call goes to `X402_WALLET_URL` (default `http://localhost:3321`,
-MetaNet Client). For a headless wallet, prefix the command:
-`X402_WALLET_URL=http://127.0.0.1:<port> "$PY" "$HELPER" pay ...`. Sessions are
-cached per (server, wallet identity), so a switch of wallet gets a fresh
-handshake. Check MetaNet Client with
+Every wallet call goes to `X402_WALLET_URL` (default `http://localhost:3321`, MetaNet Client). For
+a headless wallet, prefix the command: `X402_WALLET_URL=http://127.0.0.1:<port> "$PY" "$HELPER" pay ...`.
+Sessions are cached per (server, wallet identity), so a switch of wallet gets a fresh handshake.
+Check MetaNet Client with
 `curl -s -H "Origin: http://localhost" http://localhost:3321/isAuthenticated`.
 
 ### Paid calls: the time limit, and never pay again
@@ -75,13 +74,21 @@ only the user, asked in words, decides that. Instead:
 - **Cut off** (or "The answer could not be written out" on stderr, or a paid answer you no longer
   have): **run `retry-payment` with the same arguments `pay` took, or the same action JSON
   `execute-action` took** (and the same `X402_WALLET_URL`, if you set one). It finds the record
-  itself, and never pays or asks the wallet for a transaction. The answer: give it to the user
-  (step 5). What it says of an action: step 6. The wallet, or the action, "has no record": tell the
-  user that nothing is known to have been paid for it (or asked of the wallet) here, and ask before
-  you pay or execute. It "cannot say whether it was paid for": tell the user that and STOP. Served,
-  and no copy kept (x402agency.com agents keep one for 24 hours): buying it again is the user's to
-  decide. Anything else: as "Stopped with a message". A cut-off `retry-payment` or `retry-upload`:
-  run it again.
+  itself, and never pays or asks the wallet for a transaction. What it says of an action: step 6.
+  - The answer comes with when it was paid for (`payment.paid_at`, in UTC, and `payment.paid_ago`).
+    If that is before you began the command that was cut off (the `pay`, not a `retry-payment` after
+    it), or no time is given, it is the answer of an EARLIER purchase of the same request: tell the
+    user so and when it was paid for, say that this helper knows of no newer payment, and ask before
+    paying again. Otherwise give it to the user (step 5).
+  - "Let that run finish" (whichever command says it): another run of the same request is still
+    going, and this one did nothing. Wait a minute, then ask again with the same `retry-payment`,
+    until it says something else; do not pay, and do not stop the other run.
+  - The wallet, or the action, "has no record": tell the user that nothing is known to have been paid
+    for it (or asked of the wallet) here, and ask before you pay or execute.
+  - It "cannot say whether it was paid for": tell the user that and STOP.
+  - Served, and no copy kept (x402agency.com agents keep one for 24 hours): buying it again is the
+    user's to decide. Anything else: as "Stopped with a message".
+  - A cut-off `retry-payment` or `retry-upload`: run it again.
 - **A cut-off `upload`:** run the `retry-payment` command it printed before the wallet was asked
   (`Paying <amount> to <host>: ... finish it with: <command>`), then the `retry-upload` command that
   names. Without that line, tell the user you cannot say whether it was paid for, and STOP.
@@ -94,11 +101,10 @@ only the user, asked in words, decides that. Instead:
 
 ### Commands
 
-Results are on stdout: the JSON (an error too, as `{"error", "message"}`), and
-nothing else. What the helper says while it works is on stderr, one message a
-line; a service's own words are always in quotes there. When a command stops with
-an error, its sentence, what to do next included, is the JSON `message` on stdout,
-and may not also be on stderr. Read both.
+Results are on stdout: the JSON (an error too, as `{"error", "message"}`), and nothing else. What
+the helper says while it works is on stderr, one message a line; a service's own words are always in
+quotes there. When a command stops with an error, its sentence, what to do next included, is the
+JSON `message` on stdout, and may not also be on stderr. Read both.
 
 | Command | Purpose |
 |:--------|:--------|
@@ -114,15 +120,14 @@ and may not also be on stderr. Read both.
 | `"$PY" "$HELPER" execute-action '<action-json>' [--again]` | Broadcast a pending action template once, after the user confirms; `--again` only on the user's word |
 | `"$PY" "$HELPER" session <base_url>` | Show the current wallet's cached session |
 
-The handshake is automatic: never call it before `auth` or `pay`. Agent names
-(`reader`, `bsv-storage`, ...) resolve through the registry, cached for five
-minutes; full `https://` URLs work and bypass it.
+The handshake is automatic: never call it before `auth` or `pay`. Agent names (`reader`,
+`bsv-storage`, ...) resolve through the registry, cached for five minutes; full `https://` URLs work
+and bypass it.
 
 ### Decision tree
 
-1. **List.** Run `list` whenever the request could match a registered agent.
-   Match the user's intent against names, taglines and capabilities; do not
-   assume which agent.
+1. **List.** Run `list` whenever the request could match a registered agent. Match the user's intent
+   against names, taglines and capabilities; do not assume which agent.
 2. **Discover.** Run `discover <agent>` for its endpoints, pricing and schemas.
 3. **Route.**
    - endpoint with `auth: true` and no payment: `auth`
@@ -144,32 +149,33 @@ minutes; full `https://` URLs work and bypass it.
      when the exit code is 0 (the message says the request was served).
 6. **Action.** If `pay` returns `pending_action` (the 1Sat agent), show its costs and ask the
    user before `execute-action`. Never broadcast on your own. However it ends, read what the
-   helper says: a `txid` in the JSON, or WAS SENT: done, tell the user the txid; NOT SENT: say so;
-   MAY STILL BE SENT: tell the user what it says to do (reject any open request for it in the wallet,
-   look there for the transaction) and STOP. Under `noSend` it is made, not sent. Cut off:
-   `retry-payment` with the same action JSON, as above. NEVER pass `--again` on your own (a second
-   transaction, if the first was sent): only the user, asked in words, decides that.
+   helper says: a `txid` at the top of the JSON, or WAS SENT: done, tell the user the txid; NOT SENT:
+   say so; MAY STILL BE SENT: tell the user what it says to do (reject any open request for it in the
+   wallet, look there for the transaction) and STOP. Under `noSend` it is made, not sent. Cut off:
+   `retry-payment` with the same action JSON, as above. Where the JSON holds `action`,
+   `action.paid_at` is when the wallet was asked: if that is before you began the `execute-action`,
+   or is not there, the report is of an EARLIER request of the same action: tell the user so and
+   when, and ask before you execute it again. `action.txid` null: this request named none: say what
+   the message says, never an earlier request's txid as this one's. NEVER pass `--again` on your own
+   (a second transaction, if the first was sent): only the user, asked in words, decides that.
 7. **Async jobs.** Poll `GET <agent>/status/<id>` with `auth` (or `pay`), never
    with plain `curl`: both import a deferred refund a door serves once.
 
 ### One payment per request
 
-- Before the wallet's `createAction` is called, the helper writes the request's
-  record to `~/.x402/pending/`; the wallet is asked to pay at most once per
-  request. When the wallet answers, the transaction joins the record
-  (`<txid>.json`).
-- If the wallet's answer is lost, the helper looks for the payment in the wallet
-  every few seconds while the quote is open, and when it appears presents that
-  same payment, once. If the quote ends first, it says what the wallet listed and
-  when, why it did not present it, and what to do.
-- `pay` run again for the same request (the same agent, method, path, query and
-  body; for `upload`, the same file) answers the earlier record in one of four
-  ways: it RESUMES one whose quote is open or whose answer is saved in it (no new
-  payment); it WAITS when the wallet's earlier call got no answer and the quote ended
-  less than 15 minutes ago (tell the user to reject any approval for this request in
-  the wallet, and wait until the time it names); it STOPS with a sentence when the
-  earlier record holds or may hold a payment it can no longer present, or the wallet cannot
-  confirm that it made none (tell the user what it says to do); otherwise it goes on and pays.
+- Before the wallet's `createAction` is called, the helper writes the request's record to
+  `~/.x402/pending/`; the wallet is asked to pay at most once per request. When the wallet answers,
+  the transaction joins the record (`<txid>.json`).
+- If the wallet's answer is lost, the helper looks for the payment in the wallet every few seconds
+  while the quote is open, and when it appears presents that same payment, once. If the quote ends
+  first, it says what the wallet listed and when, why it did not present it, and what to do.
+- `pay` run again for the same request (the same agent, method, path, query and body; for `upload`,
+  the same file) answers the earlier record in one of four ways: it RESUMES one whose quote is open
+  or whose answer is saved in it (no new payment); it WAITS when the wallet's earlier call got no
+  answer and the quote ended less than 15 minutes ago (tell the user to reject any approval for this
+  request in the wallet, and wait until the time it names); it STOPS with a sentence when the
+  earlier record holds or may hold a payment it can no longer present, or the wallet cannot confirm
+  that it made none (tell the user what it says to do); otherwise it goes on and pays.
 - No final answer (none, a 5xx, a 409, or an `ERR_QUOTE_EXPIRED` to a payment presented before): at
   an agent whose manifest names `capabilities.paymentStatus` the helper asks what happened to the
   payment and acts on it: it returns the paid answer, imports the refund, returns a job's acceptance
@@ -181,13 +187,9 @@ minutes; full `https://` URLs work and bypass it.
   after `Retry-After`. A 202 is polled while the window is open. Any other 4xx (400
   `ERR_PAYMENT_INVALID` among them: a refusal that is the payer's to correct) or a redirect stops
   with the record kept and the door's code named: show the user the door's reason and the txid.
-- Only one run presents a payment at a time: a second says another run holds it
-  and does nothing.
-- `pay` lists, before it pays, any other request's record `retry-payment` can
-  still act on.
-- A refund owed but not paid inline is in `refund_links` on stdout, on an answer
-  or an error, with its `/owed/<claim_id>` route: tell the user, and fetch it with
-  `auth GET <agent>/owed/<claim_id>`.
+- `pay` lists, before it pays, any other request's record `retry-payment` can still act on.
+- A refund owed but not paid inline is in `refund_links` on stdout, on an answer or an error, with
+  its `/owed/<claim_id>` route: tell the user, and fetch it with `auth GET <agent>/owed/<claim_id>`.
 
 ### Large payments
 
@@ -227,12 +229,10 @@ the message says; buying another place is theirs to decide.
 | A 401 that persists | `"$PY" "$X402_DIR/cli.py" session --clear <server_url>`, then rerun the `auth` call (the helper already clears a stale session once); if the output names a record, run its printed `retry-payment` |
 | Verbose output | `"$PY" "$X402_DIR/cli.py" -v auth POST "<url>"`: the body is on stdout; the status line (`Response: <status> ...`), the headers and the labels are on stderr |
 
-The helper's own notes on every module are in `lib/CLAUDE.md`; the answer table
-it keys on is in `upstream/README.md` ("What the helper does with each answer",
-"What happened to my payment").
+The helper's own notes on every module are in `lib/CLAUDE.md`; the answer table it keys on is in
+`upstream/README.md` ("What the helper does with each answer", "What happened to my payment").
 
 ### Protocols
 
-[BRC-31](https://brc.dev/31) mutual authentication, [BRC-29](https://brc.dev/29)
-payments, [BRC-105](https://brc.dev/105) multipart transport,
-[BRC-100](https://brc.dev/100) wallet interface.
+[BRC-31](https://brc.dev/31) mutual authentication, [BRC-29](https://brc.dev/29) payments,
+[BRC-105](https://brc.dev/105) multipart transport, [BRC-100](https://brc.dev/100) wallet interface.
