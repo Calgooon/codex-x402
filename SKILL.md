@@ -76,13 +76,15 @@ only the user, asked in words, decides that. Instead:
   `execute-action` took** (and the same `X402_WALLET_URL`, if you set one). It finds the record
   itself, and never pays or asks the wallet for a transaction. What it says of an action: step 6.
   - The answer comes with when it was paid for (`payment.paid_at`, in UTC, and `payment.paid_ago`).
-    If that is before you began the command that was cut off (the `pay`, not a `retry-payment` after
-    it), or no time is given, it is the answer of an EARLIER purchase of the same request: tell the
-    user so and when it was paid for, say that this helper knows of no newer payment, and ask before
-    paying again. Otherwise give it to the user (step 5).
+    If that is before you began the cut-off command (the `pay`, not a `retry-payment` after it), or
+    no time is given, it is the answer of an EARLIER purchase of the same request. If you cannot tell,
+    or its `payment.txid` is one you have already given the user, treat it as EARLIER. Show an EARLIER
+    answer (it is the user's, and they may not have seen it), say so and when it was paid for, and that
+    this helper knows of no newer payment; then ask before paying again. Otherwise give it (step 5).
   - "Let that run finish" (whichever command says it): another run of the same request is still
     going, and this one did nothing. Wait a minute, then ask again with the same `retry-payment`,
-    until it says something else; do not pay, and do not stop the other run.
+    until it says something else; do not pay, and do not stop the other run. After about 50 minutes
+    of asking, tell the user that another run of this request is still going, and STOP.
   - The wallet, or the action, "has no record": tell the user that nothing is known to have been paid
     for it (or asked of the wallet) here, and ask before you pay or execute.
   - It "cannot say whether it was paid for": tell the user that and STOP.
@@ -120,9 +122,8 @@ JSON `message` on stdout, and may not also be on stderr. Read both.
 | `"$PY" "$HELPER" execute-action '<action-json>' [--again]` | Broadcast a pending action template once, after the user confirms; `--again` only on the user's word |
 | `"$PY" "$HELPER" session <base_url>` | Show the current wallet's cached session |
 
-The handshake is automatic: never call it before `auth` or `pay`. Agent names (`reader`,
-`bsv-storage`, ...) resolve through the registry, cached for five minutes; full `https://` URLs work
-and bypass it.
+The handshake is automatic: never call it before `auth` or `pay`. Agent names (`reader`, `bsv-storage`,
+...) resolve through the registry, cached for five minutes; full `https://` URLs work and bypass it.
 
 ### Decision tree
 
@@ -131,33 +132,33 @@ and bypass it.
 2. **Discover.** Run `discover <agent>` for its endpoints, pricing and schemas.
 3. **Route.**
    - endpoint with `auth: true` and no payment: `auth`
-   - endpoint with a satoshi price: `pay` (the user's request is the consent;
-     typical costs are a few cents)
+   - endpoint with a satoshi price: `pay` (the user's request is the consent; typically a few cents)
    - `auth: false`: plain `curl`, no skill needed
 4. **Call.** A JSON body is the fourth argument:
    `"$PY" "$HELPER" pay POST <agent>/<endpoint> '{"key":"value"}'`
-5. **Present.** The output is `{status, verdict, headers, body}` and, after a
-   payment, `payment`; `body` is a string that may hold JSON: parse it. Show image or
-   video URLs, format text results, and read the outcome in `payment.state`:
-   - `delivered`: the request WAS SERVED and `body` is its answer. If the message
-     says that some of the payment came back ("794 of the 889 sats paid came back"),
-     that is the unused part: tell the user it was served and what came back; do not
-     call the purchase refunded.
+5. **Present.** The output is `{status, verdict, headers, body}` and, after a payment, `payment`;
+   `body` is a string that may hold JSON: parse it. Show image or video URLs, format text results,
+   and read the outcome in `payment.state`:
+   - `delivered`: the request WAS SERVED and `body` is its answer. If the message says that some of
+     the payment came back ("794 of the 889 sats paid came back"), that is the unused part: tell the
+     user it was served and what came back; do not call the purchase refunded.
    - `refunded`: the request was not served and the payment came back.
-   - `presenting` with a `refund` whose `accepted` is false: the wallet did not take
-     the refund. Run each `import-refund` command it names (there can be two) once, also
-     when the exit code is 0 (the message says the request was served).
+   - `presenting` with a `refund` whose `accepted` is false: the wallet did not take the refund. Run
+     each `import-refund` command it names (there can be two) once, also when the exit code is 0 (the
+     message says the request was served).
 6. **Action.** If `pay` returns `pending_action` (the 1Sat agent), show its costs and ask the
    user before `execute-action`. Never broadcast on your own. However it ends, read what the
    helper says: a `txid` at the top of the JSON, or WAS SENT: done, tell the user the txid; NOT SENT:
    say so; MAY STILL BE SENT: tell the user what it says to do (reject any open request for it in the
-   wallet, look there for the transaction) and STOP. Under `noSend` it is made, not sent. Cut off:
-   `retry-payment` with the same action JSON, as above. Where the JSON holds `action`,
-   `action.paid_at` is when the wallet was asked: if that is before you began the `execute-action`,
-   or is not there, the report is of an EARLIER request of the same action: tell the user so and
-   when, and ask before you execute it again. `action.txid` null: this request named none: say what
-   the message says, never an earlier request's txid as this one's. NEVER pass `--again` on your own
-   (a second transaction, if the first was sent): only the user, asked in words, decides that.
+   wallet, look there for the transaction) and STOP. If it says both an earlier request's WAS SENT
+   and MAY STILL BE SENT (an `--again` that got no answer), the last statement is this request's: tell the
+   user both, with their times, and STOP; never read the earlier WAS SENT as this request's. Under
+   `noSend` it is made, not sent. Cut off: `retry-payment` with the same action JSON, as above. Where
+   the JSON holds `action`, `action.paid_at` is when the wallet was asked: if that is before you
+   began the `execute-action`, or is not there, the report is of an EARLIER request: tell the
+   user so and when, and ask before you execute it again. `action.txid` null: this request named none:
+   say what the message says, never an earlier request's txid as this one's. NEVER pass `--again` on
+   your own (a second transaction, if the first was sent): only the user, asked in words, decides that.
 7. **Async jobs.** Poll `GET <agent>/status/<id>` with `auth` (or `pay`), never
    with plain `curl`: both import a deferred refund a door serves once.
 
@@ -205,9 +206,8 @@ multipart payment names `retry-payment --sign-multipart off|on|auto <record>`: r
 on `https://files.x402agency.com`, and `hostedUntil`. `retention_min` defaults to one
 year. Pricing is $0.05 per GB-month with a 1,000-sat minimum.
 
-If it stops after the payment, run the `command` under `upload` in the JSON
-(`retry-upload <record>`; it never pays). If `command` is null, tell the user what
-the message says; buying another place is theirs to decide.
+If it stops after the payment, run the `command` under `upload` in the JSON (`retry-upload <record>`;
+it never pays). If null, tell the user what the message says; buying another place is theirs to decide.
 
 ### Examples
 
