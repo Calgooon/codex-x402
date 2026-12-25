@@ -21,7 +21,10 @@ Steps, each a `python3 scripts/brc31_helpers.py ...` subprocess:
   pay, unread       a paid request whose stdout nobody reads: exit 1, stderr names the
                     `retry-payment` command, one createAction, the record still open
   execute, unread   an `execute-action` whose stdout nobody reads: exit 1, stderr says the
-                    transaction WAS SENT, its txid, and not to execute it again, one createAction
+                    transaction WAS SENT, its txid, and not to execute it again, one createAction,
+                    the action's record closed as sent with that txid
+  execute again     the same action run again, then `retry-payment` on its record: each says it
+                    WAS SENT with that txid, exit 1, no createAction
   refused           a paid request whose answer is lost, then refused by the door
                     (409: it took the first send): one createAction, the record KEPT
   pay again         the same request run again: no second createAction, the record kept
@@ -165,16 +168,32 @@ try:
         p.rename(p.with_suffix(".seen"))
 
     before = creates()  # the stub wallet makes it; nothing is broadcast
-    p = unread("execute-action", json.dumps({"description": "smoke", "outputs": [
-        {"satoshis": 1, "lockingScript": "51", "outputDescription": "smoke"}]}))
+    action = json.dumps({"description": "smoke", "outputs": [
+        {"satoshis": 1, "lockingScript": "51", "outputDescription": "smoke"}]})
+    p = unread("execute-action", action)
     sent = wallet("listActions", {"limit": 1000})["actions"][-1]["txid"]
     said = p.stderr.strip().splitlines()[-2:] or [""]
+    acts = sorted((home / ".x402").glob("*/action-*.json"))
+    act = json.loads(acts[0].read_text()) if len(acts) == 1 else {}
     step("execute-action whose result nobody reads names the sent transaction",
          p.returncode == 1 and creates() - before == 1
          and said[0].startswith("The answer could not be written out")
          and f"The transaction WAS SENT: txid {sent}" in said[-1]
-         and "do not execute this action again" in said[-1].lower(),
-         createAction=creates() - before, exit=p.returncode, says=said[-1][:300])
+         and "do not execute this action again" in said[-1].lower()
+         and act.get("state") == "action-sent" and act.get("txid") == sent
+         and acts[0].parent.name == "closed",
+         createAction=creates() - before, exit=p.returncode, state=act.get("state"),
+         says=said[-1][:300])
+
+    before = creates()  # the same action again, and its record asked: the wallet is not
+    for name, args in (("a second run of the same action", ("execute-action", action)),
+                       ("retry-payment on an action's record",
+                        ("retry-payment", str(acts[0]) if acts else "none"))):
+        rc, out, _, _ = helper(*args)
+        says = str((out or {}).get("message") or "")
+        step(f"{name} does not ask the wallet", rc == 1 and creates() == before
+             and f"The transaction WAS SENT: txid {sent}" in says,
+             createAction=creates() - before, exit=rc, says=says[:300])
 
     before = creates()
     urllib.request.urlopen(f"http://127.0.0.1:{CONTROL}/_arm").read()

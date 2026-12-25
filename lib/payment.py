@@ -40,7 +40,7 @@ from typing import NamedTuple
 from email.utils import parsedate_to_datetime
 import re
 
-from lib.metanet import get_public_key, create_action, find_actions_paying, scan_actions_paying  # noqa: F401
+from lib.metanet import get_public_key, create_action, find_actions_paying, scan_actions, scan_actions_paying  # noqa: F401
 from lib.auth_request import authenticated_request, QuoteWindowClosed
 from lib.handshake import get_or_create_session
 from lib.channels import (QUOTE_LIMIT, Unwritten, _quoted, capital, checked, fmt,  # noqa: F401
@@ -163,6 +163,22 @@ MULTIPART_THRESHOLD = 8_192
 class PaymentError(Exception):
     """Raised when payment construction or submission fails."""
     pass
+
+
+class RecordClosed(PaymentError):
+    """The record a command names is closed, at ``path``: there is nothing to present."""
+
+    def __init__(self, message, path: Path, record: dict):
+        super().__init__(message)
+        self.path, self.record = path, record
+        kept = record.get("upload")
+        if isinstance(kept, dict) and ("stored_at" in kept
+                                       or slot_of(record, time.time()) == "slot"):
+            # A paid upload: the one command that finishes it, or gives its result.
+            command = _recovery_command(path, "retry-upload")
+            self.args = (fmt("{} {}", message, words(
+                NEXT, "read_result" if "stored_at" in kept else "send_file", command)),)
+            self.upload = {"record": str(path), "command": str(command)}
 
 
 class PaymentRequired:
@@ -536,13 +552,7 @@ def create_payment(
     except Exception as e:
         raise PaymentError(fmt("Failed to create payment transaction: {}", e)) from e
 
-    txid = result.get("txid", "unknown")
-    tx_bytes = result.get("tx")
-    if tx_bytes is None:
-        raise PaymentError(
-            fmt("createAction returned no transaction data. Response: {}", result)
-        )
-
+    txid, tx_bytes = result["txid"], result["tx"]
     log.info("Payment tx created: txid=%s, size=%d bytes", txid, len(tx_bytes))
     tx_b64 = base64.b64encode(tx_bytes).decode("ascii")
     # camelCase keys to match the server; no senderIdentityKey (BRC-31 carries it).
@@ -723,6 +733,12 @@ CLOSED_KEEPS = (
     "upload",
     # What came back beside a served answer (1.1.10, _came_back).
     "refunds",
+    # The door that was paid, by its public key: only its word is a kept copy (1.1.12,
+    # payment_status.give_again).
+    "server_identity_key",
+    # An action the wallet was asked for (1.1.12, lib/action.py), and every txid the wallet
+    # named for it, or in its error to a payment, in order.
+    "action", "txids",
 )
 # What a record closed as served-not-kept, or as a paid upload whose result has not been
 # given (slot_of), keeps besides: who paid for which request (a digest, never the body), so a
@@ -816,7 +832,7 @@ def _close_record(record: dict, path: Path, state: str, status: int | None = Non
         if "upload" in record:
             record.update(state=state, closed_at=time.time(), closed_status=status)
             _save_or_name(record, path)
-        elif path.parent.resolve() != closed.resolve():
+        elif "action" not in record and path.parent.resolve() != closed.resolve():
             path.unlink(missing_ok=True)
         return None
 
@@ -875,6 +891,11 @@ def _close_answered(record: dict, path: Path, state: str, status: int) -> Path:
         return _close_record(record, path, state, status) or path
     if "refunds" in record:                 # taken in already: said again if this run stops
         _save_or_name(record, path)
+    try:                                    # an answer came: a later run says so (_first)
+        saved = json.loads(path.read_text())
+        _save_pending({**saved, "answered": True}, path)
+    except (OSError, ValueError) as exc:
+        log.warning("Could not update record %s: %s", own(path), exc)
     _noted({**record, "state": state})
     got_again_by(path, "retry-payment")
     _HANDOVER[0].steps.append(lambda: _close_record(record, path, state, status))
@@ -972,6 +993,9 @@ STOPPED_STATES = ("terminal-unresolved", "replayed-unconfirmed", "expired-unclai
 # The state of a file that is no payment's record: a refund the wallet did not take in
 # (lib/refund.py, save_served_refund).
 REFUND_STATE = "refund-not-imported"
+# The states of an action's record, which is no payment's either (lib/action.py): the wallet
+# was asked; it sent the transaction; made it, under noSend; did neither.
+ACTION_STATES = ("action-asked", "action-sent", "action-made", "action-not-sent")
 # States that hold no transaction: retry-payment asks the wallet again, at any age,
 # until the wallet shows the payment; then only while its quote is open.
 NO_TRANSACTION_STATES = ("creating", "wallet-answer-lost")
@@ -1145,15 +1169,25 @@ DOOR_ASKED = "door_asked"
 RECOVERED_FORMS = {PRESENTED_AGAIN: "recovered_again", DOOR_KEPT_COPY: "recovered_kept",
                    DOOR_ASKED: "recovered_asked"}
 RECOVERED_WORD = {DOOR_ASKED: DOOR_KEPT_COPY}
+# What became of the first answer, said before how this one was got: it did not arrive; it
+# did and an earlier run did not write it out (the record's ``answered``); or it was given,
+# and is asked for again.
+FIRST_LOST, FIRST_UNWRITTEN, FIRST_GIVEN = "first_lost", "first_unwritten", "first_given"
 
 
-def _say_recovered(response, how: str | None) -> None:
+def _first(record: dict) -> str:
+    """What became of the first answer of a record that is still open."""
+    return FIRST_UNWRITTEN if record.get("answered") else FIRST_LOST
+
+
+def _say_recovered(response, how: str | None, first: str) -> None:
     """A recovered answer says so: one line on the message channel and one fixed word
-    in the payment's outcome object.  An ordinary answer (``how`` None) neither."""
+    in the payment's outcome object.  An ordinary answer (``how`` None) neither.
+    ``first``: what became of the first answer."""
     if how is None or not isinstance(getattr(response, "payment_state", None), dict):
         return
     response.payment_state["recovered"] = RECOVERED_WORD.get(how, how)
-    say("{}.", words(HELPER, RECOVERED_FORMS[how]))
+    say("{}; {}.", words(HELPER, first), words(HELPER, RECOVERED_FORMS[how], cap=False))
 
 
 # ---------------------------------------------------------------------------
@@ -1535,6 +1569,10 @@ def import_refund(path: str | Path) -> dict:
             raise PaymentError(fmt("{}; the saved answer is kept.", words(
                 WALLET, "refund_one_of_two",
                 (_txid(taken.txid), _txid(refused.txid), time.time()))))
+        if not took:
+            raise PaymentError(fmt("{}; the saved answer is kept.", words(
+                WALLET, "refunds_refused",
+                (_txid(refund.txid), _txid(inner.txid), time.time()))))
         result = {**result, "txid": refund.txid, "also_taken_in": inner.txid}
     if not took:
         raise PaymentError(fmt("{}; the saved answer is kept.",
@@ -1996,7 +2034,7 @@ def _answer(record: dict, path: Path, response, status: int, parsed, code, serve
                           _txid(record["txid"]), error, own(path), command)
             _state(response, record, path, fmt("{}; {}", words(HELPER, "served"), error)
                    if served else error)
-            _say_recovered(response, recovered if status == 200 else None)
+            _say_recovered(response, recovered if status == 200 else None, _first(record))
             return response
     if ask and status >= 500 and not refund:
         asked = _ask_door(record, path)
@@ -2008,7 +2046,7 @@ def _answer(record: dict, path: Path, response, status: int, parsed, code, serve
         closed = _close_answered(record, path, state, status)
         _state(response, {**record, "state": state}, closed, fmt(
             "{}; record closed", _served_words(record) if served else own("payment refunded")))
-        _say_recovered(response, recovered if status == 200 else None)
+        _say_recovered(response, recovered if status == 200 else None, _first(record))
     else:
         said = " ".join(str(x) for x in (code, server_message) if x)
         record.update(state="terminal-unresolved", terminal_at=time.time(),
@@ -2037,8 +2075,9 @@ LOOK_FAILED, LOOK_NOT = "only-failed", "not-looked"
 
 
 def _wallet_lists(record: dict, window: int, keep: bool = True,
-                  budget: float | None = None) -> tuple[str, str, str]:
-    """What the wallet lists now for the record's payee script: the class in
+                  budget: float | None = None, matches=None) -> tuple[str, str, str]:
+    """What the wallet lists now for the record's payee script (or for the action
+    ``matches`` is true of: lib/action.py, which has no payee script): the class in
     one word (LISTS_*), for the sentences how deep it read (or why it could
     not be asked), and the look (one of LOOKS: LISTS_NOTHING split into
     nothing listed and LOOK_FAILED).  The one place an action's status is
@@ -2063,8 +2102,9 @@ def _wallet_lists(record: dict, window: int, keep: bool = True,
         record = {"locking_script": record.get("locking_script"),
                   "wallet_total": record.get("wallet_total")}
     try:
-        actions, total, depth = scan_actions_paying(
-            record["locking_script"], window, record.get("wallet_total"), budget)
+        scan, what = ((scan_actions, matches) if matches
+                      else (scan_actions_paying, record["locking_script"]))
+        actions, total, depth = scan(what, window, record.get("wallet_total"), budget)
     except Exception as exc:
         record.update(wallet_asked_at=time.time(), wallet_connect=_connect_seen(exc))
         return LISTS_UNKNOWN, type(exc).__name__, LISTS_UNKNOWN
@@ -2091,6 +2131,17 @@ def _wallet_lists(record: dict, window: int, keep: bool = True,
     elif _found(record) == LISTS_UNSENT:
         record.update(wallet_status="failed" if actions else "gone", wallet_seen_at=now)
     return LISTS_NOTHING, where, look
+
+
+def _read_deep(record: dict, matches=None) -> tuple[str, str, str]:
+    """THE ONE READ that says whether the wallet holds a transaction it did not answer with,
+    for a payment and for an action alike: ``_wallet_lists``, as deep as a scan goes (the
+    helper's own cap) and within STOP_LOOK_BUDGET.  It shows it, shows nothing, or it is
+    not known (LISTS_UNKNOWN: the list could not be read, or not to its end in time).  After
+    the wallet was asked and reached, it is asked again without the user's word only on a
+    read that shows nothing."""
+    from lib.metanet import SCAN_CAP
+    return _wallet_lists(record, SCAN_CAP, budget=STOP_LOOK_BUDGET, matches=matches)
 
 
 def _connect_seen(exc: BaseException):
@@ -2120,13 +2171,18 @@ def _found(record: dict):
     return _status_class(record.get("wallet_status"))
 
 
-def _ask_wallet(record: dict, answered: bool = False, window: int = WALLET_LOOKBACK) -> str:
+def _ask_wallet(record: dict, answered: bool = False) -> str:
     """Ask the wallet (listActions, matched by the payee script) what it did. Read-only.
+
+    A look whose nothing would settle the record is ``_read_deep``: one after a refusal
+    (``answered``), and one for an unsent payment listed before.  Any other reads the
+    newest WALLET_LOOKBACK and every action since the first look.
 
     Updates ``record`` and returns the look (one of LOOKS); the words are
     ``_money(record, look)``.  A finding is kept as ``_wallet_lists`` says.
     """
-    listed, _, look = _wallet_lists(record, window)
+    listed, _, look = (_read_deep(record) if answered or _found(record) == LISTS_UNSENT
+                       else _wallet_lists(record, WALLET_LOOKBACK))
     if record.get("wallet_answer") == "found":
         return look
     if listed == LISTS_UNKNOWN:
@@ -2359,7 +2415,8 @@ def _find_and_present(record: dict, path: Path, max_attempts: int, cause=None,
         look = _ask_wallet(record)
         if (record.get("wallet_answer"), record.get("wallet_status")) != before:
             _save_or_name(record, path)
-    if _found(record) == LISTS_NOTHING and look in (LISTS_NOTHING, LOOK_FAILED):
+    if (_found(record) == LISTS_NOTHING and look in (LISTS_NOTHING, LOOK_FAILED)
+            and _wallet_call(record) != STANDS):
         # An unsent finding the wallet no longer lists: earlier_answer closes it.
         closed = _close_record(record, path, NO_PAYMENT_STATE)
         raise PaymentError(fmt("{}: {} The record is closed ({}): {}.", request,
@@ -2376,7 +2433,7 @@ def _find_and_present(record: dict, path: Path, max_attempts: int, cause=None,
                                    _money(record, look), own(NO_PAYMENT_STATE),
                                own(closed or path)))
         _save_or_name(record, path)
-        if answer == WAIT or why in ("unsent", "unsent-unknown", "unknown"):
+        if answer == WAIT or why in ("unsent", "unsent-unknown", "unknown", STANDS):
             raise PaymentError(fmt("{}: {} {}. Record: {}.", request,
                                    _stop_sentence(record, path, look),
                                    words(HELPER, 'presented_none'), own(path)))
@@ -2389,7 +2446,7 @@ def _find_and_present(record: dict, path: Path, max_attempts: int, cause=None,
         return _present_found(record, path, max_attempts, look)
     if cause is not None:
         lead = (words(WALLET, "error", (cause, record.get("terminal_at")))
-                if record.get("wallet_call") == "refused"
+                if getattr(cause, "answered", False) or getattr(cause, "stands", False)
                 else words(HELPER, "lost_answer", cause))
         message = (fmt("{}. {} The record of what was asked ({}) is {}. Ask your wallet again "
                        "with: {}", lead, _money(record, look), _record_amount(record), own(path),
@@ -2407,12 +2464,16 @@ def _after_wallet_error(record: dict, path: Path, exc: Exception,
                         max_attempts: int) -> requests.Response:
     """createAction raised. Never call it again for this request: find, present or stop."""
     cause = exc.__cause__ if exc.__cause__ is not None else exc
-    answered = bool(getattr(cause, "answered", False))
-    record["wallet_call"] = ("refused" if answered else "unreachable"
+    refused = getattr(cause, "refused", False)
+    record["wallet_call"] = (STANDS if getattr(cause, "stands", False) else
+                             "refused" if refused else "unreachable"
                              if getattr(cause, "unreachable", False) else "no-answer")
+    txids = [txid for txid in getattr(cause, "txids", ()) if valid_txid(txid)]
+    if txids:
+        record["txids"] = txids
     look = None
-    if answered:
-        look = _ask_wallet(record, answered)
+    if refused:
+        look = _ask_wallet(record, refused)
         if record.get("wallet_answer") == "none":
             # The wallet refused and confirms it made nothing: nothing to recover.
             record["wallet_error"] = str(cause)[:300]
@@ -2423,7 +2484,7 @@ def _after_wallet_error(record: dict, path: Path, exc: Exception,
                   terminal_at=time.time())
     _save_or_name(record, path)
     # A wallet that answered with a refusal is not waited on; a lost answer is.
-    return _find_and_present(record, path, max_attempts, cause, look, wait=not answered)
+    return _find_and_present(record, path, max_attempts, cause, look, wait=not refused)
 
 
 class _RecordLock:
@@ -2603,7 +2664,7 @@ STATUS_CLOSED_STATES = (SERVED_UNKEPT, "not-credited")
 # Every state this helper writes in a record; a record file handed to retry-payment may
 # say anything, and a state outside these is quoted.
 RECORD_STATES = (*OPEN_STATES, *STOPPED_STATES, *SERVED_STATES, *STATUS_CLOSED_STATES,
-                 REFUND_STATE)
+                 REFUND_STATE, *ACTION_STATES)
 # The forms of a request id (os.urandom hex) and a derivation suffix (base64) it draws.
 HEX = re.compile("[0-9a-f]+")
 BASE64 = re.compile("[A-Za-z0-9+/]+={0,2}")
@@ -2627,12 +2688,17 @@ def _status_class(status) -> str:
     return LISTS_UNSENT
 
 
+# The wallet's answer may stand beside a transaction it made (MetaNetClientError.stands).
+STANDS = "stands"
+
+
 def _wallet_call(record: dict) -> str:
     """How the one createAction call ended: ``refused`` (the wallet answered no),
-    ``unreachable`` (the connection was never made) or ``no-answer`` (a timeout,
-    a dropped connection, a killed run, or a record from before 1.1.8)."""
+    ``unreachable`` (the connection was never made), STANDS (an answer that may stand
+    beside a transaction) or ``no-answer`` (a timeout, a dropped connection, a killed
+    run, the wallet's own failure, or a record from before 1.1.8)."""
     call = record.get("wallet_call")
-    return call if call in ("refused", "unreachable") else "no-answer"
+    return call if call in ("refused", "unreachable", STANDS) else "no-answer"
 
 
 def earlier_answer(record: dict, now: float, lists_now) -> tuple[str, str]:
@@ -2678,13 +2744,15 @@ def earlier_answer(record: dict, now: float, lists_now) -> tuple[str, str]:
     if seen == LISTS_SENT:
         return (RESUME, "open") if quote_open else (STOP, "found-sent")
     call = _wallet_call(record)
-    if quote_open and call == "no-answer":
+    if quote_open and call in ("no-answer", STANDS):
         return RESUME, "open"                       # the payment may yet appear
     listed = lists_now()
     if listed in (LISTS_SENT, LISTS_UNSENT):
         if quote_open:
             return RESUME, "open"
         return STOP, "found-sent" if listed == LISTS_SENT else "unsent"
+    if call == STANDS:
+        return STOP, STANDS                         # no list says that nothing was sent
     if listed == LISTS_NOTHING:
         if seen is not None or call != "no-answer" or ended >= SHEET_GRACE:
             return IGNORE, "no-payment"
@@ -2692,32 +2760,29 @@ def earlier_answer(record: dict, now: float, lists_now) -> tuple[str, str]:
     # The wallet cannot be asked now.
     if seen == LISTS_UNSENT:
         return (RESUME, "open") if quote_open else (STOP, "unsent-unknown")
-    if call != "no-answer":
-        return IGNORE, "no-sheet"                   # it refused, or never got the call
-    return (WAIT, "sheet") if ended < SHEET_GRACE else (STOP, "unknown")
+    if call == "unreachable":
+        return IGNORE, "no-sheet"                   # it never got the call
+    if call == "no-answer" and ended < SHEET_GRACE:
+        return WAIT, "sheet"
+    return STOP, "unknown"                          # refused, or no answer: not confirmed
 
 
 # A look made before a stop speaks (earlier_answer's, or the one bounded read)
 # holds the request's locks, so it has one overall time budget, about one wallet
-# call's timeout: a deep read of a slow wallet (up to 201 calls) that runs past
+# call's timeout: a deep read of a slow wallet (up to 207 calls) that runs past
 # it is "could not be asked", and the stop still prints its sentence.
 STOP_LOOK_BUDGET = 30
 
 
 def _lists_now(record: dict) -> str:
     """What the wallet lists now for the record's payee script, read as deep as it allows."""
-    return _wallet_lists(record, _scan_cap(), budget=STOP_LOOK_BUDGET)[0]
-
-
-def _scan_cap() -> int:
-    from lib.metanet import SCAN_CAP
-    return SCAN_CAP
+    return _read_deep(record)[0]
 
 
 def _lists_now_into(record: dict, looked: list):
     """``lists_now`` for earlier_answer that also keeps the look, for the words."""
     def lists_now() -> str:
-        listed, _, look = _wallet_lists(record, _scan_cap(), budget=STOP_LOOK_BUDGET)
+        listed, _, look = _read_deep(record)
         looked.append(look)
         return listed
     return lists_now
@@ -2759,9 +2824,10 @@ CLAUSE_KIND = {WALLET: SEEN, DOOR: SEEN, SOURCE: SEEN, HELPER: DID, NEXT: DO, CO
 # The DO form for each verdict of earlier_answer; a STOP's follows its reason.
 NEXT_FOR = {RESUME: "resume", WAIT: "wait", STOP: "stop", IGNORE: "ignore"}
 # A STOP whose record holds no payment: the wallet could not be asked (look again
-# once it can), or it holds one unsent (what the buyer can do there).
+# once it can), it holds one unsent (what the buyer can do there), or its answer may
+# stand beside one (only the buyer's word pays anew).
 STOP_FOR = {"unknown": "stop_ask", "unsent-unknown": "stop_ask", "unsent": "stop_unsent",
-            "served-unkept": "buy_again"}
+            STANDS: "stop_stands", "served-unkept": "buy_again"}
 # A paid upload whose result has not been given (slot_of): what to do.
 SLOT_FOR = {"slot": "slot", "stored": "stored", "slot-expired": "slot_expired",
             "no-slot": "no_slot"}
@@ -2821,6 +2887,7 @@ class History(NamedTuple):
     asked_at: float | None = None
     slot_until: float | None = None     # when a paid upload's place ends (_slot_until)
     back: int | None = None             # what came back beside a served answer (_returned)
+    txids: tuple = ()                   # those the wallet's answer named
 
 
 class Said(NamedTuple):
@@ -2874,7 +2941,8 @@ def _history(record: dict, asked_at: float | None = None) -> History:
         why_at=record.get("undelivered_at"),
         routes=tuple(routes[key] for key in ("poll_url", "status_url", "owed_url") if key in routes),
         asked_at=asked_at, slot_until=_slot_until(record.get("upload") or {}),
-        back=_returned(record) if door == "delivered" else None)
+        back=_returned(record) if door == "delivered" else None,
+        txids=tuple(filter(valid_txid, record.get("txids") or ())))
 
 
 def _clock(expires_at: float, now: float) -> str:
@@ -2922,6 +2990,12 @@ MONEY_CLAUSES = {
                                       _amount(h), _at(h.made_at))),
         "refused": lambda h, x: (fmt("your wallet answered that it refused to make the payment "
                                      "(asked {})", _at(h.made_at))),
+        STANDS: lambda h, x: (fmt("your wallet {} (asked {})",
+                                  fmt("named txid {} and gave no transaction to present",
+                                      joined(" and ", map(own, h.txids))) if h.txids else
+                                  own("gave no transaction to present, and did not say that "
+                                      "nothing was sent"),
+                                  _at(h.made_at))),
         "listed_sent": lambda h, x: (fmt("your wallet listed {} of {} as sent (status {}, asked "
                                          "{})", _t(h), _amount(h), h.status, _at(h.seen_at))),
         "listed_unsent": lambda h, x: (fmt("your wallet listed {} for this request as not yet sent"
@@ -2947,6 +3021,11 @@ MONEY_CLAUSES = {
         "only_failed": lambda h, x: (fmt("your wallet lists a payment for this request only as "
                                          "failed (asked {})", _at(h.asked_at))),
         "unknown": lambda h, x: fmt("your wallet could not be asked ({})", _at(h.asked_at)),
+        # x is (its txid or None, its status, when).
+        "action_listed": lambda h, x: (fmt("your wallet lists an action with this description "
+                                           "and these outputs ({}status {}, asked {})",
+                                           fmt("txid {}, ", own(x[0])) if x[0] else own(""),
+                                           _status_word(x[1]), _at(x[2]))),
         # A site's: x is (the wallet's address, when).
         "unreachable": lambda h, x: (fmt("your wallet at {} could not be reached ({}): it refused "
                                          "the connection", x[0], _at(x[1]))),
@@ -2961,6 +3040,9 @@ MONEY_CLAUSES = {
                                          _at(x[1])),
         # x is when.
         "refund_refused": lambda h, x: fmt("your wallet did not take in the refund ({})", _at(x)),
+        # x is (the one txid, the other, when).
+        "refunds_refused": lambda h, x: fmt(
+            "your wallet did not take in the refunds {} and {} ({})", x[0], x[1], _at(x[2])),
         # x is (the txid taken in, the txid refused, when).
         "refund_one_of_two": lambda h, x: fmt(
             "your wallet took in the refund {} and did not take in the refund {} ({})", x[0], x[1],
@@ -2995,6 +3077,10 @@ MONEY_CLAUSES = {
                                            _quoted(x[0]))),
         "refunded_unkept": lambda h, x: (fmt("{} answered that it refunded {} and no longer "
                                              "keeps the receipt ({})", h.host, _t(h), _at(x[1]))),
+        "copy_unknown": lambda h, x: (fmt("{} answered that it does not know {} now ({}); a kept "
+                                          "answer is kept for a time, 24 hours at an "
+                                          "x402agency.com service, and given to the wallet "
+                                          "identity that paid", h.host, _t(h), _at(x))),
         "not_credited": lambda h, x: (fmt("{} answered that it did not credit {} and took "
                                           "nothing ({}): {}", h.host, _t(h), _at(x[1]),
                                           _quoted(x[0]))),
@@ -3072,6 +3158,34 @@ MONEY_CLAUSES = {
                                            own("the wallet named no txid"))),
         "action_unnamed": lambda h, x: ("this helper asked your wallet to make and send the "
                                         "transaction, and the wallet named no txid"),
+        # x is when.
+        "action_asked": lambda h, x: fmt("this helper asked your wallet for this action {}", x),
+        # x is (when, the error).
+        "action_no_answer": lambda h, x: (fmt("this helper asked your wallet for this action {}, "
+                                              "and an answer did not arrive ({})", x[0], x[1])),
+        "action_unasked": lambda h, x: "so it never got the request",
+        "action_not_sent": lambda h, x: "the transaction was NOT SENT",
+        "action_not_made": lambda h, x: "the transaction was NOT MADE",
+        "action_not_asked": lambda h, x: "this run did not ask your wallet",
+        # x is the txid, the only one named.
+        "action_named": lambda h, x: fmt("your wallet has named txid {} for this action", own(x)),
+        # x is the txids: of several named, which are this action's is the wallet's to say.
+        "action_named_some": lambda h, x: (fmt("your wallet's answers have named txid {}",
+                                               joined(" and ", map(own, x)))),
+        "action_unlisted": lambda h, x: (fmt("this helper could not read your wallet's list of "
+                                             "actions to see whether it is there ({})", x)),
+        # x is (the minutes, the record).
+        "action_waiting": lambda h, x: (fmt("waiting for your wallet, up to {} minutes (approve "
+                                            "the action if it asks): the record is {}", x[0],
+                                            x[1])),
+        "action_busy": lambda h, x: (fmt("another run of this helper is asking your wallet for "
+                                         "this action now (record {}); this run did not ask", x)),
+        "action_unsaved": lambda h, x: fmt("could not write the action's record {} ({})", x[0],
+                                           x[1]),
+        # x is SENT or MADE, in small letters.
+        "action_second": lambda h, x: (fmt("--again: this run asks your wallet for this action "
+                                           "anew, which makes a second transaction if the first "
+                                           "was {}", x)),
         "status_wait": lambda h, x: (fmt("this helper has asked {} what happened to it {} of {} "
                                          "times and asks again in {} seconds", h.host, x[0], x[1],
                                          x[2])),
@@ -3117,16 +3231,21 @@ MONEY_CLAUSES = {
         "served_part": lambda h, x: (fmt("the request was served, and {} of the {} sats paid "
                                          "came back as a refund", x[0], x[1])),
         "served_back": lambda h, x: "the request was served, and a refund came back",
-        "recovered_again": lambda h, x: ("the first answer did not arrive; this answer came by "
-                                         "presenting the same payment again, and no second "
-                                         "payment was made"),
-        "recovered_kept": lambda h, x: ("the first answer did not arrive; this answer is the "
-                                        "door's kept copy of it, got by asking the door what "
-                                        "happened to the payment, and no second payment was "
-                                        "made"),
-        "recovered_asked": lambda h, x: ("the first answer did not arrive; this answer came "
-                                         "from asking the door what happened to the payment, "
+        "first_lost": lambda h, x: "the first answer did not arrive",
+        "first_unwritten": lambda h, x: "the first answer was not written out",
+        "first_given": lambda h, x: "the first answer was given",
+        "recovered_again": lambda h, x: ("this answer came by presenting the same payment again, "
                                          "and no second payment was made"),
+        "recovered_kept": lambda h, x: ("this answer is the door's kept copy of it, got by asking "
+                                        "the door what happened to the payment, and no second "
+                                        "payment was made"),
+        "recovered_asked": lambda h, x: ("this answer came from asking the door what happened to "
+                                         "the payment, and no second payment was made"),
+        # A given answer asked for again (payment_status.give_again), with none to give.
+        "no_route": lambda h, x: (fmt("{} offers no route that gives the kept answer to {}",
+                                      h.host, _t(h))),
+        "no_word": lambda h, x: (fmt("{} gave no answer this helper can use when asked for the "
+                                     "kept answer to {} ({})", h.host, _t(h), _quoted(x))),
         # A refund against h.sats, what this record says was paid; x is the difference.
         "share_whole": lambda h, x: (fmt("this record says {} sats were paid, so the refund is "
                                          "the whole payment", h.sats)),
@@ -3160,9 +3279,14 @@ MONEY_CLAUSES = {
         "stop_ask": lambda h, x: ("do not pay again until your wallet can be asked; then run "
                                   "`retry-payment` on this record: it looks again"),
         "stop_unsent": lambda h, x: (fmt("do not pay again while your wallet shows this payment "
-                                         "unsent: reject it there, and then `pay` makes a new "
+                                         "unsent: reject it there, and then {} a new "
                                          "payment; if your wallet sends it, give this record to "
-                                         "{}'s operator", h.host)),
+                                         "{}'s operator", own("only --pay-again makes")
+                                         if h.call == STANDS else own("`pay` makes"), h.host)),
+        "stop_stands": lambda h, x: ("do not pay again: look in your wallet for the transaction, and "
+                                     "reject any request for it still open there; "
+                                     "`retry-payment` on this record looks again, and only "
+                                     "--pay-again, on the user's word, makes a new payment"),
         "ignore": lambda h, x: "`pay` will make a new payment",
         "retry": lambda h, x: (fmt("until {}, `retry-payment` on this record presents this same "
                                    "payment again, never a new one", _when(h.expires_at))),
@@ -3183,7 +3307,11 @@ MONEY_CLAUSES = {
         "refund_file": lambda h, x: (fmt("{} holds a refund, not a payment: import it with {}",
                                          x[0], x[1])),
         "not_again": lambda h, x: "do not execute this action again",
-        "look_first": lambda h, x: "look in your wallet before you execute this action again",
+        # x is how the wallet describes it.
+        "action_look": lambda h, x: (fmt("reject any request for it still open in your wallet. "
+                                         "Look in your wallet for the transaction{}", x)),
+        "action_again": lambda h, x: ("to ask your wallet for it anew on purpose, on the user's "
+                                      "word only, add --again"),
         "import_waiting": lambda h, x: (fmt("an earlier answer to this request holds a refund "
                                             "saved, not imported ({}): import it with {}", x[0],
                                             x[1])),
@@ -3202,6 +3330,10 @@ MONEY_CLAUSES = {
                                        "payment: {}", h.host, x)),
         "buy_again": lambda h, x: ("the record is closed; to buy this request again on purpose, "
                                    "run `pay` with --pay-again"),
+        # x is (that it was served, and what came back; when this helper closed the record).
+        "settled": lambda h, x: (fmt("{}, and it is settled ({}): buying it again is a new "
+                                     "purchase, and your decision", x[0], _at(x[1]))),
+        "ask_copy_later": lambda h, x: fmt("ask for it again later, with no payment: {}", x),
         # A paid upload's file (slot_of).
         "slot": lambda h, x: (fmt("{}`retry-upload` on this record, or the same `upload` of the "
                                   "unchanged file, sends it to the place this payment bought and "
@@ -3233,6 +3365,10 @@ MONEY_CLAUSES = {
         "network": lambda h, x: (fmt("if the network has {}, {}'s operator can take it in or "
                                      "refund it from this record",
                                      _t(h) if h.txid else _ANY_PAYMENT, h.host)),
+        # x is SENT or MADE.
+        "action_may_be": lambda h, x: (fmt("the transaction MAY STILL BE {} if your wallet is "
+                                           "still working on it, or a request for it is approved "
+                                           "there", x)),
     },
 }
 # The only words money_words adds between clauses: they claim nothing.
@@ -3293,6 +3429,8 @@ def money_words(h: History, look: str, clock: str, verdict: tuple) -> Said:
         clause(WALLET, "gone_failed" if h.status == "failed" else "gone_nowhere")
     elif h.call == "refused":
         clause(WALLET, "refused")
+    if h.call == STANDS and h.kind in ("none", "unsent", "gone"):
+        clause(WALLET, STANDS)
     if h.kind in ("sent", "made") and h.failed_at is not None and look != LOOK_FAILED:
         clause(WALLET, "failed_at", ", and ")
     # What this helper did, and what the door and the public source said.
@@ -3470,7 +3608,9 @@ def _guard(key: tuple, identity: str, pay_again: bool) -> Path | requests.Respon
 @_ending
 def retry_payment(path: str | Path, sign_whole: bool | None = None,
                   signing: str | None = None, resumed: bool = False) -> requests.Response:
-    """Present a saved payment again, without making a payment.
+    """Present a saved payment again, without making a payment.  A record closed as
+    delivered is presented to no one: its door is asked for the answer it kept
+    (``payment_status.give_again``).
 
     ``resumed``: a `pay` or `upload` took the record over and goes on from the answer;
     otherwise the answer of an upload's payment names the command that sends its file.
@@ -3488,7 +3628,6 @@ def retry_payment(path: str | Path, sign_whole: bool | None = None,
     automatic fallback has tried both forms is refused under auto, with nothing
     presented.
     """
-    from lib.metanet import get_identity_key
     from lib.headers import SIGNING_STATES, parse_signing_state
     if signing is not None:
         state = parse_signing_state(signing, default="")
@@ -3496,11 +3635,29 @@ def retry_payment(path: str | Path, sign_whole: bool | None = None,
             raise PaymentError(fmt("Unknown multipart signing form {}: use off, on or auto.",
                                    signing))
         signing = state
-    path = Path(path).expanduser()
+    try:
+        response = _retry_open(Path(path).expanduser(), sign_whole, signing)
+    except RecordClosed as closed:
+        if (resumed or "upload" in closed.record or _outcome(closed.record) != "delivered"
+                or not valid_txid(closed.record.get("txid"))):
+            raise
+        from lib.payment_status import give_again
+        return give_again(closed.record, closed.path)
+    if not resumed:
+        _name_unsent_file(response)
+    return response
+
+
+def _retry_open(path: Path, sign_whole, signing) -> requests.Response:
+    """``retry_payment`` on a record that is open; RecordClosed when it is not."""
+    from lib.metanet import get_identity_key
     if path.is_file():
         record = _noted(json.loads(path.read_text()))
     else:                                   # renamed by its txid, or closed, since printed
         path, record = _current_record(path, {"request_id": path.stem})
+    if isinstance(record.get("action"), dict):
+        from lib.action import said
+        raise PaymentError(said(record))
     if record.get("state") == REFUND_STATE:
         raise PaymentError(fmt("{}.", words(NEXT, "refund_file", (
             own(path), _recovery_command(path, "import-refund")))))
@@ -3508,8 +3665,9 @@ def retry_payment(path: str | Path, sign_whole: bool | None = None,
         _ENDING_RECORD[0] = None        # another identity's record: none of its links
         raise PaymentError("Use the wallet identity that created this payment to retry it.")
     if record.get("closed_at") is not None:
-        raise PaymentError(fmt("Record {} is closed ({}): nothing to present. {}", own(path),
-                               checked(_outcome(record), RECORD_STATES), _money(record)))
+        raise RecordClosed(fmt("Record {} is closed ({}): nothing to present. {}", own(path),
+                               checked(_outcome(record), RECORD_STATES), _money(record)),
+                           path, record)
     if record["identity_key"] != get_identity_key():
         raise PaymentError("Use the wallet identity that created this payment to retry it.")
     with _RecordLock(record.get("request_id") or path.stem) as held:
@@ -3518,10 +3676,7 @@ def retry_payment(path: str | Path, sign_whole: bool | None = None,
                                    words(HELPER, "another_presenting", own(path))))
         # Read again under the lock: the other run may have moved or closed it.
         path, record = _current_record(path, record)
-        response = _retry_locked(path, record, signing, sign_whole)
-    if not resumed:
-        _name_unsent_file(response)
-    return response
+        return _retry_locked(path, record, signing, sign_whole)
 
 
 def _current_record(path: Path, record: dict) -> tuple[Path, dict]:
@@ -3545,10 +3700,10 @@ def _current_record(path: Path, record: dict) -> tuple[Path, dict]:
                     raise PaymentError(
                         "Use the wallet identity that created this payment to retry it.")
                 _noted(found)
-                raise PaymentError(fmt("Record {} has been closed ({}) at {}: nothing to present. "
+                raise RecordClosed(fmt("Record {} has been closed ({}) at {}: nothing to present. "
                                        "{}",
                                        path, checked(_outcome(found), RECORD_STATES), own(entry),
-                                       _money(found)))
+                                       _money(found)), entry, found)
     raise PaymentError(fmt("Record {} is gone: {}, and {}.", path,    # named, not found
                            words(HELPER, 'presented_none', cap=False),
                            words(HELPER, 'no_request', cap=False)))

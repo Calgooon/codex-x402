@@ -50,18 +50,32 @@ COMMON_HEADERS = {
 class MetaNetClientError(Exception):
     """Raised when MetaNet Client returns an error or is unreachable.
 
-    ``answered`` is True only when the wallet sent back an answer (an HTTP
-    error status or an error body): it refused, so nothing was done.  When
+    ``answered`` is True only when the wallet sent back an error (an HTTP
+    error status or an error body).  That alone does not say nothing was
+    done: its own list of actions, read deep, does (``payment._read_deep``).  When
     it is False the answer was lost (a timeout, a dropped connection, an
     unreadable body) and the wallet may have acted, unless ``unreachable``
     is True: the connection was never made, so the wallet never got the call.
+    ``failed``: the answer does not say what the wallet did: an HTTP 5xx, its own
+    failure, or an error that is no object.
+    ``stands``: the answer may stand beside a transaction the wallet made
+    (``_beside_a_transaction``), whatever its list shows; ``txids``: those it names.
+    An error's, or a success's that gives createAction no transaction to use.
+    ``refused``: THE ONE TEST, for an action and a payment, of an error that says no.
     """
 
-    def __init__(self, message: str, answered: bool = False, unreachable: bool = False):
+    def __init__(self, message: str, answered: bool = False, unreachable: bool = False,
+                 failed: bool = False, stands: bool = False, txids: tuple = ()):
         super().__init__(message)
         self.answered = answered
         self.unreachable = unreachable
+        self.failed = failed
+        self.stands = stands
+        self.txids = txids
 
+    @property
+    def refused(self) -> bool:
+        return self.answered and not (self.stands or self.failed)
 
 
 from lib.channels import _quoted, fmt, own  # noqa: E402,F401
@@ -80,6 +94,26 @@ def _never_connected(exc: BaseException) -> bool:
             return False
         seen = inner
     return False
+
+
+REVIEW_ACTIONS = (5, "5", "WERR_REVIEW_ACTIONS", "ERR_REVIEW_ACTIONS")    # its code, or its name
+
+
+def _beside_a_transaction(status: int, data) -> tuple[bool, tuple]:
+    """Whether a wallet's answer that gave no transaction may stand beside one it made, and
+    the txids it names: it names one, says how one was sent, or is the review-actions error
+    or a timeout."""
+    if not isinstance(data, dict):
+        return status == 408, ()
+    parts = [part for part in (data, data.get("error")) if isinstance(part, dict)]
+    results = [part[key] for part in parts for key in ("sendWithResults", "reviewActionResults")
+               if part.get(key)]
+    named = [part.get("txid") for part in parts] + [
+        each.get("txid") for result in results if isinstance(result, list)
+        for each in result if isinstance(each, dict)]
+    review = any(part.get(key) in REVIEW_ACTIONS for part in parts for key in ("code", "name"))
+    txids = tuple(dict.fromkeys(txid for txid in named if isinstance(txid, str) and txid))
+    return bool(status == 408 or results or any(named) or review), txids
 
 
 def _call(method_name: str, params: dict, timeout: float = 30) -> dict:
@@ -132,23 +166,29 @@ def _call(method_name: str, params: dict, timeout: float = 30) -> dict:
     except (json.JSONDecodeError, ValueError) as e:
         raise MetaNetClientError(
             fmt("MetaNet Client /{} returned invalid JSON (HTTP {}): {}", own(method_name),
-                resp.status_code, _quoted(resp.text))
+                resp.status_code, _quoted(resp.text)),
+            stands=resp.status_code == 408,
         ) from e
 
     # Check for error responses from the wallet
     if not resp.ok:
-        error_msg = data.get("message") or data.get("error") or resp.text
+        stands, txids = _beside_a_transaction(resp.status_code, data)
+        said = data if isinstance(data, dict) else {}
+        error_msg = said.get("message") or said.get("error") or resp.text
         raise MetaNetClientError(
             fmt("MetaNet Client /{} returned HTTP {}: {}", own(method_name), resp.status_code,
                 _quoted(error_msg)),
-            answered=True,
+            answered=True, failed=resp.status_code >= 500 or not isinstance(data, dict),
+            stands=stands, txids=txids,
         )
 
-    # Some wallet errors come back as 200 with an error field
-    if isinstance(data, dict) and data.get("error"):
+    # Some wallet errors come back as 200 with an error field, or with isError
+    if isinstance(data, dict) and (data.get("error") or data.get("isError") is True):
+        stands, txids = _beside_a_transaction(resp.status_code, data)
         raise MetaNetClientError(
-            fmt("MetaNet Client /{} error: {}", own(method_name), _quoted(data['error'])),
-            answered=True,
+            fmt("MetaNet Client /{} error: {}", own(method_name),
+                _quoted(data.get("error") or data.get("message") or resp.text)),
+            answered=True, stands=stands, txids=txids,
         )
 
     return data
@@ -299,6 +339,10 @@ def create_action(
         The wallet returns "tx" as a JSON number array. This function converts
         it to bytes. For BRC-29 payments, the caller should base64-encode the
         tx bytes for the x-bsv-payment header.
+
+    Raises:
+        MetaNetClientError: as ``_call`` does, and when a success carries no usable
+            transaction; that error keeps the txid the wallet named (``stands``).
     """
     params = {
         "description": description,
@@ -312,44 +356,55 @@ def create_action(
         params["labels"] = labels
     result = _call("createAction", params, timeout=timeout)
 
+    def unusable(message: own) -> MetaNetClientError:
+        stands, txids = _beside_a_transaction(200, result)
+        return MetaNetClientError(message, stands=stands, txids=txids)
+
     if "txid" not in result:
-        raise MetaNetClientError(
-            fmt("Unexpected createAction response (missing 'txid'): {}", result)
-        )
+        raise unusable(fmt("Unexpected createAction response (missing 'txid'): {}", result))
 
     # Convert tx from JSON number array to bytes. Some wallet builds
     # serialize the byte array as an object with numeric string keys
     # ({"0": 1, "1": 1, ...}) — accept both forms.
-    tx_array = result.get("tx")
-    if isinstance(tx_array, list):
-        result["tx"] = bytes(tx_array)
-    elif isinstance(tx_array, dict):
-        try:
-            result["tx"] = bytes(
-                tx_array[str(i)] for i in range(len(tx_array))
-            )
-        except (KeyError, ValueError, TypeError) as exc:
-            raise MetaNetClientError(
-                fmt("Unexpected createAction response ('tx' object not convertible to bytes): {}",
-                    exc)
-            )
-    elif tx_array is not None:
-        raise MetaNetClientError(
-            fmt("Unexpected createAction response ('tx' is not an array): {}",
-                own(str(type(tx_array))))
-        )
+    tx = result.get("tx")
+    if not tx:
+        raise unusable(fmt("createAction returned no transaction data. Response: {}", result))
+    if not isinstance(tx, (list, dict)):
+        raise unusable(fmt("Unexpected createAction response ('tx' is not an array): {}",
+                           own(str(type(tx)))))
+    try:
+        result["tx"] = bytes(tx if isinstance(tx, list) else [tx[str(i)] for i in range(len(tx))])
+    except (KeyError, ValueError, TypeError) as exc:
+        raise unusable(fmt("Unexpected createAction response ('tx' not convertible to bytes): {}",
+                           exc)) from exc
 
     return result
 
 
 LIST_PAGE = 50
 SCAN_CAP = 5000
+# Seconds between a read of the list that missed something and the next one.
+SCAN_AGAIN_AFTER = 1
+
+
+class _Missed(MetaNetClientError):
+    """A page that was not whole, or did not agree with the first count."""
 
 
 def scan_actions_paying(locking_script: str, window: int = 50,
                         since_total: int | None = None,
                         budget: float | None = None) -> tuple[list[dict], int, int]:
-    """Ask the wallet which of its newest actions pay ``locking_script``. Read-only.
+    """``scan_actions`` for the actions that pay ``locking_script``.  A BRC-29 payee script
+    is unique to its derivation prefix and suffix, so a match is that payment."""
+    want = locking_script.lower()
+    return scan_actions(lambda action: any(
+        str(o.get("lockingScript", "")).lower() == want
+        for o in action.get("outputs") or [] if isinstance(o, dict)), window, since_total, budget)
+
+
+def scan_actions(matches, window: int = 50, since_total: int | None = None,
+                 budget: float | None = None) -> tuple[list[dict], int, int]:
+    """Ask the wallet which of its newest actions ``matches`` is true of. Read-only.
 
     BRC-100 ``listActions`` with no label filter (a label filter asks the
     user's permission in MetaNet Client, once per label), with the outputs'
@@ -359,12 +414,18 @@ def scan_actions_paying(locking_script: str, window: int = 50,
     ``since_total`` is the wallet's action count at an earlier lookup, it is
     every action since then plus ``window``, so a later lookup reaches back to
     the record's time however busy the wallet has been (capped at
-    ``SCAN_CAP`` per end).  A BRC-29 payee script is unique to its derivation
-    prefix and suffix, so a match is that payment.
+    ``SCAN_CAP`` per end).
 
-    ``budget`` (seconds) bounds the whole scan: each call waits only for what
-    is left of it, and a scan that runs out raises MetaNetClientError, as a
-    wallet that cannot be asked does.
+    It answers "no match" only when every page came back whole and agreed: the
+    count a whole number, the same on every page as at first; each page as many
+    entries as were asked for, each an object; and the one entry that two pages
+    which meet share, the same action in both.  Else the read starts again from
+    its first count, within the same ``budget``.
+
+    ``budget`` (seconds) bounds the whole scan, every new start included: each
+    call waits only for what is left of it, and a scan that runs out raises
+    MetaNetClientError, as a wallet that cannot be asked does.  With no budget
+    there is one read, and one that missed something raises.
 
     Returns ``(matching actions, the wallet's action count, depth read)``.
     """
@@ -380,29 +441,56 @@ def scan_actions_paying(locking_script: str, window: int = 50,
                     own(format(budget, 'g'))))
         return _call("listActions", params, timeout=min(30, left))
 
-    head = ask({"labels": [], "limit": 1})
-    total = head.get("totalActions")
-    if not isinstance(total, int) or total < 0:
-        raise MetaNetClientError(
-            fmt("Unexpected listActions response (missing 'totalActions'): {}", head),
-            answered=True,
-        )
+    while True:
+        try:
+            return _scan_once(ask, matches, window, since_total)
+        except _Missed:
+            if give_up is None:
+                raise
+            time.sleep(max(0, min(SCAN_AGAIN_AFTER, give_up - time.monotonic())))
+
+
+def _count(answer) -> int:
+    """The wallet's action count, as a listActions answer gives it."""
+    total = answer.get("totalActions") if isinstance(answer, dict) else None
+    if type(total) is not int or total < 0:
+        raise _Missed(fmt("Unexpected listActions response (no count in 'totalActions'): {}",
+                          answer), answered=True)
+    return total
+
+
+def _named(action: dict):
+    """What says that two pages hold the same action: its txid, else its reference, else all
+    of it."""
+    return action.get("txid") or action.get("reference") or action
+
+
+def _changed(total: int) -> _Missed:
+    return _Missed(fmt("The wallet's list changed while it was read, or a page of it was not "
+                       "whole ({} actions at first)", total), answered=True)
+
+
+def _scan_once(ask, matches, window: int, since_total: int | None) -> tuple[list[dict], int, int]:
+    """One read of ``scan_actions``, from its count to its last page."""
+    total = _count(ask({"labels": [], "limit": 1}))
     depth = window
     if isinstance(since_total, int):
         depth = max(window, total - since_total + window)
     depth = min(depth, SCAN_CAP, total)
-    # (start, end) pages: the tail read downward from the end, then the head
-    # read upward from the start, never a page twice.
+    # (start, end) pages: the tail read downward from the end, then the head read
+    # upward from the start, as far as the tail.  Two that meet share one entry.
     pages = []
-    end = total
-    while end > total - depth:
-        pages.append((max(total - depth, end - LIST_PAGE), end))
-        end -= LIST_PAGE
-    begin = 0
-    while begin < min(depth, total - depth):
-        pages.append((begin, min(begin + LIST_PAGE, depth, total - depth)))
-        begin += LIST_PAGE
-    want = locking_script.lower()
+    low, end = total - depth, total
+    while end > low:
+        start = max(low, end - LIST_PAGE)
+        pages.append((start, end))
+        end = start + 1 if start > low else low
+    begin, top = 0, depth if low > depth else low + 1 if low else 0
+    while begin < top:
+        end = min(begin + LIST_PAGE, top)
+        pages.append((begin, end))
+        begin = end - 1 if end < top else top
+    edges = {}      # each page's first and last place in the list, and the action there
     for start, stop in pages:
         result = ask({
             "labels": [],
@@ -411,17 +499,17 @@ def scan_actions_paying(locking_script: str, window: int = 50,
             "includeOutputs": True,
             "includeOutputLockingScripts": True,
         })
-        actions = result.get("actions")
-        if not isinstance(actions, list):
-            raise MetaNetClientError(
-                fmt("Unexpected listActions response (missing 'actions'): {}", result),
-                answered=True,
-            )
-        found = [a for a in actions if isinstance(a, dict) and any(
-            str(o.get("lockingScript", "")).lower() == want
-            for o in a.get("outputs") or [] if isinstance(o, dict))]
+        actions = result.get("actions") if isinstance(result, dict) else None
+        actions = actions if isinstance(actions, list) else []
+        entries = [a for a in actions if isinstance(a, dict)]
+        found = [a for a in entries if matches(a)]
         if found:
             return found, total, depth
+        if _count(result) != total or not len(entries) == len(actions) == stop - start:
+            raise _changed(total)
+        for place, entry in ((start, entries[0]), (stop - 1, entries[-1])):
+            if edges.setdefault(place, _named(entry)) != _named(entry):
+                raise _changed(total)
     return [], total, depth
 
 
