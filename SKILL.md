@@ -150,9 +150,9 @@ The handshake is automatic: never call it before `auth` or `pay`. Agent names (`
    user before `execute-action`. Never broadcast on your own. However it ends, read what the
    helper says: a `txid` at the top of the JSON, or WAS SENT: done, tell the user the txid; NOT SENT:
    say so; MAY STILL BE SENT: tell the user what it says to do (reject any open request for it in the
-   wallet, look there for the transaction) and STOP. If it says both an earlier request's WAS SENT
-   and MAY STILL BE SENT (an `--again` that got no answer), the last statement is this request's: tell the
-   user both, with their times, and STOP; never read the earlier WAS SENT as this request's. Under
+   wallet, look there for the transaction) and STOP. If the JSON `message` makes more than one
+   statement about sending (of different requests), none means done: tell the user each statement, with
+   its time if it gives one, and STOP; never give an earlier request's txid as this one's. Under
    `noSend` it is made, not sent. Cut off: `retry-payment` with the same action JSON, as above. Where
    the JSON holds `action`, `action.paid_at` is when the wallet was asked: if that is before you
    began the `execute-action`, or is not there, the report is of an EARLIER request: tell the
