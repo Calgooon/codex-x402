@@ -6,8 +6,8 @@ host files, from the [x402agency.com](https://x402agency.com) directory.
 
 Who this is for, what it must never fail, and what holds it: [NORTH-STAR.md](NORTH-STAR.md).
 
-Version 1.1.16. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
-own code, unchanged, so it behaves exactly as the helper 1.1.16 does. `pay` is
+Version 1.1.17. This skill runs the [x402 helper](https://github.com/Calgooon/x402)'s
+own code, unchanged, so it behaves exactly as the helper 1.1.17 does. `pay` is
 once-only per unsettled request: the payment is recorded before the wallet is asked,
 a payment whose answer was lost is found in the wallet and presented, and `pay` run
 again for the same request takes up that record instead of paying twice. A request
@@ -30,11 +30,13 @@ the 889 sats paid came back as a refund".
 
 A call can be given a cap: `pay ... --max-sats <N>` (satoshis) stops before your wallet is
 asked to pay when the price quoted is above N, says the price, and pays nothing. Tell Codex
-your budget in satoshis and it passes the cap, and over several calls what is left of the
-budget; when a price is above it, Codex tells you the price and asks. A budget in another money
-is not converted: Codex passes a cap of 1 satoshi, which stops the call at any higher price and
-says that price in satoshis, tells you it beside your budget and asks, or asks you for the cap
-in satoshis.
+your budget in satoshis and it passes the cap; when a price is above it, Codex tells you the
+price and asks, and after your yes passes that price as the cap. The helper's cap bounds one
+call: a budget over several calls is kept by the skill's words, by which Codex makes the calls
+one at a time, each begun after the last has ended, passes on each what is left of the budget,
+and asks you when nothing is left. A budget in another money is not converted: Codex passes a
+cap of 1 satoshi, which stops the call at any higher price and says that price in satoshis,
+tells you it beside your budget and asks, or asks you for the cap in satoshis.
 
 ## Install
 
@@ -75,12 +77,12 @@ mv ~/.agents/skills/x402 ~/codex-x402-old
 ### Coming from 0.2.0
 
 The update step above upgrades a 0.2.0 clone in place. 0.2.0 kept no record of its
-payments, so 1.1.16 has nothing to resume from it and `retry-payment` cannot act on
+payments, so 1.1.17 has nothing to resume from it and `retry-payment` cannot act on
 a 0.2.0 payment. If a 0.2.0 request ended without an answer, look at the recent
 actions in your wallet before asking for that work again. From 1.1.7 on, every
-payment is recorded in `~/.x402/pending/` before the wallet is called; 1.1.16 reads
-the records 1.1.7 to 1.1.15 left. Sessions cached by 0.2.0 are not read by
-1.1.16 (it keys them per server and wallet); the first call to each agent signs in
+payment is recorded in `~/.x402/pending/` before the wallet is called; 1.1.17 reads
+the records 1.1.7 to 1.1.16 left. Sessions cached by 0.2.0 are not read by
+1.1.17 (it keys them per server and wallet); the first call to each agent signs in
 afresh.
 
 ## Wallet
@@ -198,7 +200,7 @@ action is in `action`: `txid`, `paid_at` and `paid_ago`, the time the wallet was
 pays prints neither. While another run of the same request is at work, `retry-payment` with that
 request says to let that run finish, gives no answer and exits 1.
 
-From 1.1.16 `pay` and `upload` take `--max-sats <N>` (a whole number of satoshis, 1 or more;
+From 1.1.17 `pay` and `upload` take `--max-sats <N>` (a whole number of satoshis, 1 or more;
 `--max-sats=N` too), and `X402_MAX_SATS` is a cap for every `pay` and `upload` of its
 environment: both are read, and of the two the lower holds. A price quoted above the cap stops
 the call before the wallet is asked to pay: it exits 1, its `message` says the price, the cap

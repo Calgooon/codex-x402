@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/Calgooon/x402",
-  "commit": "d29a784b7793750b35a97b4fcca5f87823dfe83b",
-  "version": "1.1.16",
+  "commit": "f085e728e08635221b8000bbe6c8b74b0f35500c",
+  "version": "1.1.17",
   "files": {
     "cli.py": {
       "from": "skills/x402/cli.py",
@@ -89,7 +89,7 @@
     },
     "upstream/CHANGELOG.md": {
       "from": "CHANGELOG.md",
-      "sha256": "24c53949ba401352f8c36ad4be11b120e0f83294e325493e5a67193b4e4dadba"
+      "sha256": "d929442cbc0caa5f7fe4f5139d701080e9abec80f9d2f9b5f945eda68c8df727"
     },
     "upstream/LICENSE": {
       "from": "LICENSE",
@@ -97,11 +97,11 @@
     },
     "upstream/README.md": {
       "from": "README.md",
-      "sha256": "d8e8042aea2d2b2c8ca0600de94e0fda387faa95b2a20702962cca541c11eeb4"
+      "sha256": "0d0e5268610d88277439aa10ff56ed699c3c1b8cd0980574c549e847851ca08e"
     },
     "upstream/helper-SKILL.md": {
       "from": "skills/x402/SKILL.md",
-      "sha256": "5bda91beb551b7eb270bb20cb45976d325381e3b1c6f7cced075be516b3c2469"
+      "sha256": "8a025b6fc74e37dd580e54c2a392a2f2e151e0eccde15e8a01dd45ed5503c498"
     },
     "upstream/scripts/gen_services.py": {
       "from": "scripts/gen_services.py",
